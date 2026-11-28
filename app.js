@@ -1723,8 +1723,25 @@ function oldUdhaarForm(c) {
 }
 function remind(c) {
   if (!c) return;
-  const bal = balOf(c.id).balance;
-  window.open(waLink(c.phone, `Assalam o Alaikum ${c.name},\n${C.SHOP_NAME} - ${C.SHOP_SUB}: your outstanding udhaar is *${rs(bal)}*. Please clear it at your earliest. Thank you!`), '_blank');
+  const b = balOf(c.id), line = '━━━━━━━━━━━━━━';
+  const msg = [
+    `🧊 *${C.SHOP_NAME} - ${C.SHOP_SUB}*`,
+    C.SHOP_TAG ? `_${C.SHOP_TAG}_` : '',
+    line,
+    `Assalam o Alaikum *${c.name}*,`,
+    '',
+    'This is a friendly reminder of your pending balance:',
+    '',
+    `💰 *Outstanding: ${rs(b.balance)}*`,
+    b.last ? `📅 Last entry: ${fmtDate(b.last)}` : '',
+    '',
+    'Kindly clear it at your earliest convenience.',
+    'Thank you for your business! 🙏',
+    line,
+    C.SHOP_PHONE ? `📞 ${C.SHOP_PHONE}` : '',
+    C.SHOP_ADDRESS ? `📍 ${C.SHOP_ADDRESS}` : ''
+  ].filter((x, i, a) => x !== '' || (a[i - 1] !== '' && a[i - 1] !== undefined)).join('\n');
+  window.open(waLink(c.phone, msg), '_blank');
 }
 function ledger(c) {
   if (!c) return;
