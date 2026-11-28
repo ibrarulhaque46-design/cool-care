@@ -1835,15 +1835,23 @@ function viewMenu(v) {
   const p = S.profile;
   v.innerHTML = pageHead('Settings', 'Your account, staff and app options.') + `
   ${isOwner() ? `<section class="card prof-card">
-    <div class="prof-pic" id="profPic">${avatarInner(p)}</div>
-    <div class="prof-body">
-      <h3>My Profile</h3>
-      <div class="prof-name"><input id="profName" value="${esc(p.full_name || '')}" maxlength="40" placeholder="Your name">
-        <button class="btn" id="profSave">Save</button></div>
-      <div class="prof-acts">
-        <label class="btn primary small">📷 ${p.avatar ? 'Change photo' : 'Add photo'}<input type="file" accept="image/*" id="profFile" hidden></label>
-        ${p.avatar ? '<button class="btn small" id="profDel">Remove</button>' : ''}
+    <div class="prof-band"></div>
+    <div class="prof-top">
+      <div class="prof-pic-box">
+        <label class="prof-pic-wrap" title="${p.avatar ? 'Change photo' : 'Add photo'}">
+          <div class="prof-pic" id="profPic">${avatarInner(p)}</div>
+          <span class="prof-cam">📷</span>
+          <input type="file" accept="image/*" id="profFile" hidden>
+        </label>      </div>
+      <div class="prof-id">
+        <b>${esc(p.full_name || '')}</b>
+        <small>${esc(p.email || '')}</small>
+        ${p.avatar ? '' : '<small class="prof-tip">Tap the photo to add yours</small>'}
       </div>
+    </div>
+    <div class="prof-body">
+      <div class="prof-name"><label style="flex:1;min-width:0;margin:0">Display name<input id="profName" value="${esc(p.full_name || '')}" maxlength="40" placeholder="Your name"></label>
+        <button class="btn primary" id="profSave">Save</button></div>
     </div>
   </section>` : ''}
   ${isOwner() ? `<section class="card backup-card">
@@ -2226,12 +2234,18 @@ async function viewUsers(v) {
     }
     const n = e.target.closest('[data-name]');
     if (n) {
-      const name = prompt('Name (shown on bills and reports):', n.dataset.cur || '');
-      if (name == null || !name.trim()) return;
-      const { error } = await sb.from('profiles').update({ full_name: name.trim() }).eq('id', n.dataset.name);
-      if (error) return toast(errMsg(error), 'bad');
-      if (n.dataset.name === S.user.id) S.profile.full_name = name.trim();
-      render(); toast('Name changed');
+      const m = openModal(`<h3>✎ Change name</h3><form id="rnForm">
+        <label>Name (shown on bills and reports)<input name="nm" maxlength="40" required value="${esc(n.dataset.cur || '')}"></label>
+        <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></div></form>`);
+      const f = $('#rnForm', m); f.nm.select();
+      f.onsubmit = async ev => {
+        ev.preventDefault();
+        const name = f.nm.value.trim(); if (!name) return;
+        const { error } = await sb.from('profiles').update({ full_name: name }).eq('id', n.dataset.name);
+        if (error) return toast(errMsg(error), 'bad');
+        if (n.dataset.name === S.user.id) S.profile.full_name = name;
+        closeModal(); render(); toast('Name changed');
+      };
     }
   };
   v.onchange = async e => {
@@ -2260,5 +2274,21 @@ async function viewUsers(v) {
 document.addEventListener('click', async e => {
   if (e.target.closest('#sideLogout') && confirm('Logout?')) await sb.auth.signOut();
 });
+// Notched labels: label ka naam khane ki line par (har form par khud lagta hai)
+function notchify(root) {
+  root.querySelectorAll('label:not(.nf):not(.check):not(.btn):not(.lg-fld):not(.prof-pic-wrap):not(.prof-lbl)').forEach(l => {
+    if (l.closest('.ou-tbl, .lg-page')) return;
+    const ctl = l.querySelector('input, select, textarea, .qrow');
+    if (!ctl || ctl.matches('input[type=checkbox], input[type=radio], input[type=file], input[type=hidden]')) return;
+    const lead = [];
+    for (const n of l.childNodes) { if (n === ctl || n.contains(ctl)) break; lead.push(n); }
+    if (!lead.some(n => n.textContent.trim())) return;
+    const s = document.createElement('span'); s.className = 'nl';
+    lead.forEach(n => s.appendChild(n));
+    l.insertBefore(s, l.firstChild);
+    l.classList.add('nf');
+  });
+}
+new MutationObserver(() => notchify(document.body)).observe(document.body, { childList: true, subtree: true });
 applyAnimSetting();
 init();

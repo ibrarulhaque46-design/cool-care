@@ -597,3 +597,50 @@ html, body { overflow-x: clip; max-width: 100%; }
   #ulist .right { width: 100%; display: flex; gap: 8px; align-items: center; }
   #ulist .right select { flex: 1; min-width: 0; width: auto; }
 }
+/* My Profile card (v2) */
+.prof-card { display: block; padding: 0; overflow: hidden; }
+.prof-band { height: 70px; background: linear-gradient(120deg, #0b6fb8, #17a9d6); }
+.prof-top { display: flex; align-items: flex-end; gap: 16px; padding: 0 20px; margin-top: -42px; }
+.prof-pic-wrap { position: relative; cursor: pointer; flex: none; margin: 0; }
+.prof-pic-wrap .prof-pic { width: 96px; height: 96px; border: 4px solid #fff; box-shadow: 0 6px 18px rgba(15,23,42,.18); }
+.prof-cam { position: absolute; right: 2px; bottom: 4px; width: 30px; height: 30px; border-radius: 50%; background: #fff;
+  display: grid; place-items: center; font-size: 15px; box-shadow: 0 2px 8px rgba(15,23,42,.25); }
+.prof-id { min-width: 0; padding-bottom: 6px; }
+.prof-id b { display: block; font-size: 1.2rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prof-id small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.prof-role { display: inline-block; margin: 3px 0; padding: 2px 10px; border-radius: 999px; background: #fef3c7; color: #a16207; font-size: .78rem; font-weight: 700; }
+.prof-card .prof-body { padding: 16px 20px 20px; }
+.prof-lbl { margin: 0 0 4px; font-size: .8rem; font-weight: 600; }
+.prof-name input { margin: 0; }
+.prof-acts { margin-top: 12px; padding-top: 12px; border-top: 1px solid #e2e8f0; }
+.btn.danger-t { color: #dc2626; }
+.prof-top { align-items: flex-start; }
+.prof-id { padding: 48px 0 0; }
+.prof-rm { margin-top: 6px; padding: 4px 10px; border: 1px solid #fecaca; border-radius: 999px; background: #fef2f2; color: #dc2626;
+  font: 600 .78rem Poppins, sans-serif; cursor: pointer; }
+.prof-rm:hover { background: #fee2e2; }
+.prof-tip { margin-top: 4px; font-size: .78rem; }
+@media (max-width: 520px) {
+  .prof-top { padding: 0 14px; gap: 12px; }
+  .prof-pic-wrap .prof-pic { width: 84px; height: 84px; }
+  .prof-id { padding-top: 44px; }
+  .prof-id b { font-size: 1.05rem; }
+  .prof-card .prof-body { padding: 14px; }
+}
+/* ===== Notched labels (naam khane ki line par) ===== */
+label.nf { position: relative; margin: 12px 0 12px; }
+label.nf > .nl { position: absolute; top: -8px; left: 10px; z-index: 1; max-width: calc(100% - 20px); padding: 0 5px;
+  background: var(--card, #fff); font-size: .74rem; font-weight: 600; line-height: 16px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; transition: color .15s; }
+label.nf > input, label.nf > select, label.nf > textarea, label.nf > .qrow input, label.nf > .qrow select { margin-top: 0; padding-top: 13px; padding-bottom: 11px; }
+label.nf:focus-within > .nl { color: var(--blue); }
+label.nf:focus-within > input, label.nf:focus-within > select, label.nf:focus-within > textarea, label.nf .qrow input:focus { border-color: var(--blue); outline: 1px solid var(--blue); }
+label.nf .qhint { margin-top: 4px; padding-left: 4px; }
+.line-grid label.nf, .g2 label.nf { margin-bottom: 4px; }
+.prof-pic-box { position: relative; flex: none; }
+.prof-rm { position: absolute; left: 2px; bottom: 4px; width: 30px; height: 30px; margin: 0; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; font-size: 14px; border: 0; background: #fff; box-shadow: 0 2px 8px rgba(15,23,42,.25); }
+.prof-rm:hover { background: #fee2e2; }
+.prof-id { padding-top: 50px; }
+.prof-id small { margin-top: 2px; }
+.prof-rm { left: auto; right: 34px; bottom: -2px; }
