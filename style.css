@@ -589,3 +589,11 @@ input[type="password"]::-ms-reveal, input[type="password"]::-ms-clear { display:
 .me-btn:has(.av-img), .su-av:has(.av-img), .prof-pic:has(.av-img) { background: none; box-shadow: none; }
 .pw-ic { width: 1.05em; height: 1.05em; vertical-align: -0.15em; display: inline-block; }
 .me-menu .pw-ic { margin-right: 6px; }
+/* mobile: page kabhi side mein na khiske */
+html, body { overflow-x: clip; max-width: 100%; }
+#ulist .who { min-width: 0; } #ulist .who small { overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  #ulist .row { flex-wrap: wrap; gap: 10px; }
+  #ulist .right { width: 100%; display: flex; gap: 8px; align-items: center; }
+  #ulist .right select { flex: 1; min-width: 0; width: auto; }
+}
