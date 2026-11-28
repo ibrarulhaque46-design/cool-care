@@ -531,8 +531,11 @@ async function udhaarBalances() {
   const rt = await fetchAll(() => sb.from('sale_returns').select('id, customer_id, total, created_at, summary, seller_name')
     .eq('payment', 'credit').not('customer_id', 'is', null).order('id', { ascending: false }));
   if (rt.error) throw rt.error;
+  const od = await fetchAll(() => sb.from('khata_old').select('id, customer_id, amount, created_at, note').order('id', { ascending: false }));
+  if (od.error) throw od.error;
   const map = {};
-  const get = id => (map[id] = map[id] || { credit: 0, paid: 0, last: null, sales: [], pays: [], rets: [] });
+  const get = id => (map[id] = map[id] || { credit: 0, paid: 0, last: null, sales: [], pays: [], rets: [], olds: [] });
+  od.data.forEach(x => { const m = get(x.customer_id); m.credit += Number(x.amount); m.olds.push(x); if (!m.last || x.created_at > m.last) m.last = x.created_at; });
   rt.data.forEach(x => { const m = get(x.customer_id); m.paid += Number(x.total); m.rets.push(x); if (!m.last || x.created_at > m.last) m.last = x.created_at; });
   s.data.forEach(x => { const m = get(x.customer_id); m.credit += Number(x.total); m.sales.push(x); if (!m.last || x.created_at > m.last) m.last = x.created_at; });
   p.data.forEach(x => { const m = get(x.customer_id); m.paid += Number(x.amount); m.pays.push(x); if (!m.last || x.created_at > m.last) m.last = x.created_at; });
@@ -837,12 +840,12 @@ async function loadCustAcct(c) {
 }
 function statementText(c, st) {
   const lines = st.entries.slice().reverse().map(x =>
-    `${fmtDate(x.at)}  ${x.type === 'sale' ? 'Bill #' + x.ref : x.type === 'payment' ? 'Paid' : 'Returned'}${x.text ? ' (' + x.text + ')' : ''}  ${x.amount < 0 ? '−' : '+'}${rs(Math.abs(x.amount))}`);
+    `${fmtDate(x.at)}  ${x.type === 'sale' ? 'Bill #' + x.ref : x.type === 'old' ? 'Old udhaar' : x.type === 'payment' ? 'Paid' : 'Returned'}${x.text ? ' (' + x.text + ')' : ''}  ${x.amount < 0 ? '−' : '+'}${rs(Math.abs(x.amount))}`);
   return `*${C.SHOP_NAME} - ${C.SHOP_SUB}*\n*Udhaar statement: ${c.name}*\n${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}\n━━━━━━━━━━━━\n` +
     (lines.length ? lines.join('\n') : 'No entries') + `\n━━━━━━━━━━━━\n*Balance due: ${rs(st.balance)}*`;
 }
 function statementModal(c, st) {
-  const label = { sale: 'Udhaar sale', payment: 'Payment received', return: 'Items returned' };
+  const label = { sale: 'Udhaar sale', old: 'Old udhaar', payment: 'Payment received', return: 'Items returned' };
   const m = openModal(`
     <h2 style="margin:0">${esc(c.name)}</h2><small>${esc([c.phone, c.area].filter(Boolean).join(' · '))}</small>
     <div class="scard b-purple" style="cursor:default;margin:10px 0"><small>Balance due</small><b class="purple">${rs(st.balance)}</b></div>
@@ -1044,8 +1047,8 @@ function itemForm(item, opts = {}) {
         <label>Cost rate (per <span class="u">${SHORT[it.unit]}</span>)<input name="purchase_price" type="number" step="any" min="0" value="${val(item ? S.costs[item.id] : '')}"></label>
       </div>
       <div class="line-grid two">
-        <label>${item ? 'Stock (only to fix a mistake)' : 'Opening stock'}<input name="stock" type="number" step="any" min="0" value="${val(trim3(it.stock))}"></label>
-        <label>Low stock alert at<input name="min_stock" type="number" step="any" min="0" value="${val(trim3(it.min_stock))}"></label>
+        <label>${item ? 'Stock (only to fix a mistake)' : 'Opening stock'}<span class="qrow"><input name="stock" type="number" step="any" min="0" value="${val(trim3(it.stock))}"><select name="stock_u" class="qu"></select></span><small class="muted qhint" data-for="stock"></small></label>
+        <label>Low stock alert at<span class="qrow"><input name="min_stock" type="number" step="any" min="0" value="${val(trim3(it.min_stock))}"><select name="min_stock_u" class="qu"></select></span><small class="muted qhint" data-for="min_stock"></small></label>
       </div>
       <fieldset><legend>Also sold as a full pack / cylinder? (optional)</legend>
         <div class="line-grid">
@@ -1061,10 +1064,37 @@ function itemForm(item, opts = {}) {
       </div>
     </form>`);
   const form = $('#itemForm', m);
-  form.unit.onchange = () => m.querySelectorAll('.u').forEach(s => { s.textContent = SHORT[form.unit.value]; });
+  const convs = () => CONV[form.unit.value] || [[form.unit.value, 1]];
+  const inBase = k => {
+    const x = String(form[k].value || '').trim(); if (x === '') return null;
+    const c = convs().find(o => o[0] === form[k + '_u'].value) || convs()[0];
+    return Math.round(Number(x) * c[1] * 1000) / 1000;
+  };
+  const hints = () => ['stock', 'min_stock'].forEach(k => {
+    const v = inBase(k), h = m.querySelector(`.qhint[data-for="${k}"]`);
+    const u = form.unit.value, sub = { kg: 'gram', litre: 'ml' }[u];
+    let t = fmtQty(v, u);
+    if (v != null && sub && v >= 1 && v % 1) t = `${Math.floor(v)} ${u} ${Math.round((v % 1) * 1000)} ${sub}`;
+    h.textContent = v != null && convs().length > 1 ? '= ' + t : '';
+  });
+  const fillU = () => {
+    m.querySelectorAll('.qu').forEach(s => {
+      s.innerHTML = convs().map(([k]) => `<option value="${k}">${SHORT[k] || k}</option>`).join('');
+      s.hidden = convs().length < 2;
+    });
+    hints();
+  };
+  fillU();
+  form.addEventListener('input', hints);
+  form.addEventListener('change', e => { if (e.target.classList.contains('qu')) hints(); });
+  form.unit.onchange = () => { m.querySelectorAll('.u').forEach(s => { s.textContent = SHORT[form.unit.value]; }); fillU(); };
   form.onsubmit = async e => {
     e.preventDefault();
+    const sv = inBase('stock') || 0;
+    if (form.unit.value !== 'piece' && sv > 1000 &&
+      !confirm(`Stock will be saved as ${fmtQty(sv, form.unit.value)}. Is that correct?`)) return;
     const f = new FormData(form);
+    f.set('stock', sv); f.set('min_stock', inBase('min_stock') ?? '');
     const n = k => { const x = String(f.get(k) || '').trim(); return x === '' ? null : Number(x); };
     const t = k => String(f.get(k) || '').trim() || null;
     const payload = {
@@ -1541,7 +1571,7 @@ async function reloadKhata() {
   catch (e) { S.khata = {}; toast('Could not load udhaar: ' + errMsg(e), 'bad'); }
   if (S.view === 'udhaar') drawKhata();
 }
-const balOf = id => (S.khata && S.khata[id]) || { balance: 0, last: null, sales: [], pays: [], rets: [] };
+const balOf = id => (S.khata && S.khata[id]) || { balance: 0, last: null, sales: [], pays: [], rets: [], olds: [] };
 function khataRows() {
   const w = (S.khataQ || '').trim().toLowerCase();
   return (S.customers || []).map(c => ({ c, b: balOf(c.id) }))
@@ -1600,6 +1630,97 @@ function receiveForm(c) {
   };
   f.amount.select();
 }
+// Purana udhaar: sirf khate mein raqam, stock nahi katta
+function oldUdhaarForm(c) {
+  if (!c) return;
+  const m = openModal(`
+    <h2>Add old udhaar</h2>
+    <p class="muted" style="margin-top:0">${esc(c.name)} · amount is added to the khata only. <b>Stock does not change.</b></p>
+    <form id="oldForm">
+      <div class="line-grid two">
+        <label>Date<input name="date" type="date" required value="${dayStr(new Date())}" max="${dayStr(new Date())}"></label>
+        <label>Bill / reference<input name="ref" placeholder="optional, e.g. Old bill 19 Apr"></label>
+      </div>
+      <div class="seg2" id="ouMode"><button type="button" data-mode="amt" class="on">💰 Amount only</button><button type="button" data-mode="items">🧾 Item list</button></div>
+      <div id="ouAmtBox">
+        <label>Amount (Rs)<input name="amount" type="number" min="1" step="any" inputmode="numeric" placeholder="e.g. 3260"></label>
+        <label>Note<input name="note" placeholder="optional, e.g. Old pending balance"></label>
+      </div>
+      <div id="ouItemBox" hidden>
+      <div class="tbl-wrap"><table class="tbl ou-tbl">
+        <thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th><th></th></tr></thead>
+        <tbody id="ouRows"></tbody>
+      </table></div>
+      <datalist id="ouItems">${S.items.map(i => `<option value="${esc(i.name)}">`).join('')}</datalist>
+      <button type="button" class="btn small" id="ouAdd">＋ Add item</button>
+      </div>
+      <div class="ou-total"><span>Total</span><b id="ouTotal">Rs 0</b></div>
+      <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">✔ Add to khata</button></div>
+    </form>`);
+  const f = $('#oldForm', m), body = $('#ouRows', m);
+  const rowHtml = () => `<tr>
+    <td><input class="ou-n" list="ouItems" placeholder="Item name"></td>
+    <td><input class="ou-q" type="number" min="0" step="any" value="1" inputmode="decimal"></td>
+    <td><input class="ou-r" type="number" min="0" step="any" placeholder="0" inputmode="numeric"></td>
+    <td class="nowrap ou-a">—</td>
+    <td><button type="button" class="link red ou-x" title="Remove">✕</button></td></tr>`;
+  const lines = () => [...body.rows].map(tr => {
+    const name = $('.ou-n', tr).value.trim(), qty = Number($('.ou-q', tr).value) || 0, rate = Number($('.ou-r', tr).value) || 0;
+    return { tr, name, qty, rate, amt: Math.round(qty * rate * 100) / 100 };
+  });
+  let mode = 'amt';
+  const recalc = () => {
+    let t = 0;
+    lines().forEach(l => { $('.ou-a', l.tr).textContent = l.amt ? rs(l.amt) : '—'; t += l.amt; });
+    if (mode === 'amt') t = Number(f.amount.value) || 0;
+    $('#ouTotal', m).textContent = rs(t);
+    return t;
+  };
+  const addRow = () => { body.insertAdjacentHTML('beforeend', rowHtml()); $('.ou-n', body.lastElementChild).focus(); };
+  addRow();
+  $('#ouAdd', m).onclick = addRow;
+  $('#ouMode', m).onclick = e => {
+    const b = e.target.closest('[data-mode]'); if (!b) return;
+    mode = b.dataset.mode;
+    $('#ouMode', m).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    $('#ouAmtBox', m).hidden = mode !== 'amt'; $('#ouItemBox', m).hidden = mode !== 'items';
+    recalc(); (mode === 'amt' ? f.amount : $('.ou-n', body)).focus();
+  };
+  f.amount.oninput = recalc;
+  f.amount.focus();
+  body.oninput = e => {
+    const tr = e.target.closest('tr');
+    if (e.target.classList.contains('ou-n')) {
+      const it = S.items.find(i => i.name === e.target.value);
+      if (it && !$('.ou-r', tr).value) $('.ou-r', tr).value = it.sale_price;
+    }
+    recalc();
+  };
+  body.onclick = e => { if (e.target.closest('.ou-x')) { e.target.closest('tr').remove(); if (!body.rows.length) addRow(); recalc(); } };
+  body.onkeydown = e => { if (e.key === 'Enter' && e.target.classList.contains('ou-r')) { e.preventDefault(); addRow(); } };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    let amount, note;
+    if (mode === 'amt') {
+      amount = Math.round((Number(f.amount.value) || 0) * 100) / 100;
+      if (!(amount > 0)) return toast('Enter an amount', 'bad');
+      note = [f.ref.value.trim(), f.note.value.trim()].filter(Boolean).join(' · ') || null;
+    } else {
+      const ls = lines().filter(l => l.amt > 0);
+      if (lines().some(l => l.name && !l.amt)) return toast('Enter qty and rate for every item', 'bad');
+      amount = Math.round(ls.reduce((s, l) => s + l.amt, 0) * 100) / 100;
+      if (!(amount > 0)) return toast('Add at least one item with a rate', 'bad');
+      note = [f.ref.value.trim(), ls.map(l => `${l.name || 'Item'} ${trim3(l.qty)}×${l.rate}=${l.amt}`).join(', ')].filter(Boolean).join(' · ');
+    }
+    const btn = f.querySelector('.btn.primary'); btn.disabled = true;
+    const at = new Date(f.date.value + 'T12:00:00').toISOString();
+    const { error } = await sb.from('khata_old').insert({ customer_id: c.id, amount, created_at: at, note });
+    btn.disabled = false;
+    if (error) return toast('Not saved: ' + errMsg(error), 'bad');
+    closeModal(); toast(`${rs(amount)} old udhaar added for ${c.name}`);
+    await reloadKhata(); ledger(c);
+  };
+}
 function remind(c) {
   if (!c) return;
   const bal = balOf(c.id).balance;
@@ -1610,6 +1731,7 @@ function ledger(c) {
   const b = balOf(c.id);
   const entries = [
     ...b.sales.map(s => ({ at: s.created_at, text: `Sale #${s.id}`, sub: s.summary || '', amt: Number(s.total) })),
+    ...(b.olds || []).map(o => ({ at: o.created_at, text: 'Old udhaar', sub: o.note || '', amt: Number(o.amount), oldId: o.id })),
     ...b.pays.map(p => ({ at: p.created_at, text: 'Payment received', sub: p.note || '', amt: -Number(p.amount) })),
     ...(b.rets || []).map(r => ({ at: r.created_at, text: `Items returned${r.seller_name ? ' (by ' + r.seller_name + ')' : ''}`, sub: r.summary || '', amt: -Number(r.total) }))
   ].sort((x, y) => (x.at < y.at ? -1 : 1));
@@ -1621,15 +1743,23 @@ function ledger(c) {
     <div class="scard b-purple" style="cursor:default;margin:10px 0"><small>Outstanding balance</small><b class="purple">${rs(b.balance)}</b>
       <em>${c.credit_limit > 0 ? 'Credit limit ' + rs(c.credit_limit) : 'No credit limit'}</em></div>
     ${entries.length ? `<div class="tbl-wrap" style="max-height:45vh;overflow:auto"><table class="tbl"><thead><tr><th>Date</th><th>Detail</th><th>Amount</th><th>Balance</th></tr></thead><tbody>
-      ${entries.slice().reverse().map(x => `<tr><td><small class="nowrap">${fmtDate(x.at)}</small></td><td>${esc(x.text)}<small>${esc(x.sub)}</small></td>
+      ${entries.slice().reverse().map(x => `<tr><td><small class="nowrap">${fmtDate(x.at)}</small></td><td>${esc(x.text)}${x.oldId ? ` <button class="link red" data-delold="${x.oldId}" title="Delete this entry">🗑</button>` : ''}<small>${esc(x.sub)}</small></td>
         <td class="nowrap ${x.amt < 0 ? 'green' : ''}">${x.amt < 0 ? '− ' + rs(-x.amt) : '+ ' + rs(x.amt)}</td><td class="nowrap">${rs(x.bal)}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="empty">No udhaar history yet.</p>'}
     <div class="modal-actions">
       ${c.phone && b.balance > 0 ? '<button class="btn" id="ledWa">💬 Remind</button>' : ''}
+      <button class="btn" id="ledOld">＋ Add old udhaar</button>
       ${b.balance > 0 ? '<button class="btn green" id="ledRecv">Receive</button>' : ''}
       <button class="btn primary" data-close>Close</button>
     </div>`);
   $('#ledEdit', m).onclick = () => customerForm(c, () => reloadKhata());
+  $('#ledOld', m).onclick = () => oldUdhaarForm(c);
+  m.querySelectorAll('[data-delold]').forEach(bt => bt.onclick = async () => {
+    if (!confirm('Delete this old udhaar entry?')) return;
+    const { error } = await sb.from('khata_old').delete().eq('id', +bt.dataset.delold);
+    if (error) return toast(errMsg(error), 'bad');
+    closeModal(); toast('Entry deleted'); await reloadKhata(); ledger(c);
+  });
   if ($('#ledWa', m)) $('#ledWa', m).onclick = () => remind(c);
   if ($('#ledRecv', m)) $('#ledRecv', m).onclick = () => receiveForm(c);
 }
@@ -1657,6 +1787,7 @@ async function downloadBackup(btn) {
       get('items'), get('item_costs', '*', 'item_id'), get('customers'), get('sales'), get('sale_lines'), get('khata_payments'),
       get('purchases'), get('stock_adjustments'), get('sale_returns', 'id, created_at, seller_name, customer_id, payment, total, summary, note'),
       get('return_lines'), get('profiles', 'id, full_name, email, role, created_at', 'created_at')]);
+    const olds = await get('khata_old');
     const cost = Object.fromEntries(costs.map(c => [c.item_id, c.purchase_price]));
     const itemRows = items.map(i => ({ id: i.id, name: i.name, company: i.company, category: i.category, unit: i.unit, stock: Number(i.stock),
       min_stock: Number(i.min_stock), sale_price: Number(i.sale_price), cost_price: cost[i.id] != null ? Number(cost[i.id]) : '',
@@ -1667,7 +1798,7 @@ async function downloadBackup(btn) {
     add('Info', [{ shop: `${C.SHOP_NAME} ${C.SHOP_SUB}`, backup_date: now.toLocaleString('en-GB'), made_by: S.profile.full_name,
       items: items.length, sales: sales.length, customers: customers.length }]);
     add('Items', itemRows); add('Customers', customers); add('Sales', sales); add('Sale lines', lines);
-    add('Khata payments', pays); add('Purchases', purchases); add('Stock adjustments', adjusts);
+    add('Khata payments', pays); add('Old udhaar', olds); add('Purchases', purchases); add('Stock adjustments', adjusts);
     add('Returns', rets); add('Return lines', retLines); add('Users', users);
     XLSX.writeFile(wb, `cool-care-backup-${dayStr(now)}.xlsx`);
     store.set('cc_last_backup', String(Date.now()));
@@ -2054,6 +2185,22 @@ async function viewUsers(v) {
   </div>`;
   v.onclick = async e => {
     const g = e.target.closest('[data-go]'); if (g) return go(g.dataset.go);
+    // cashier ka naya password (sirf owner; database bhi check karta hai)
+    const pw = e.target.closest('[data-pw]');
+    if (pw) {
+      const m = openModal(`<h3>🔑 New password for ${esc(pw.dataset.who)}</h3><form id="spwForm">
+        <label>New password (at least 8 characters)<input type="text" name="p1" minlength="8" required autocomplete="off"></label>
+        <p class="hint">Tell this password to the cashier in person. They log in with their email and this password.</p>
+        <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save password</button></div></form>`);
+      $('#spwForm', m).onsubmit = async ev => {
+        ev.preventDefault();
+        const p1 = new FormData(ev.target).get('p1');
+        const { error } = await sb.rpc('set_staff_password', { p_user: pw.dataset.pw, p_password: p1 });
+        if (error) return toast(errMsg(error), 'bad');
+        closeModal(); toast('Password changed. Tell the cashier the new password.');
+      };
+      return;
+    }
     const n = e.target.closest('[data-name]');
     if (n) {
       const name = prompt('Name (shown on bills and reports):', n.dataset.cur || '');
@@ -2078,7 +2225,8 @@ async function viewUsers(v) {
   if (error) { box.innerHTML = `<p class="empty red">${esc(errMsg(error))}</p>`; return; }
   box.innerHTML = data.map(u => `<div class="row">
     <div class="who"><span class="avatar sm">${esc(initials(u.full_name))}</span><div><b>${esc(u.full_name || '')}</b> <button class="link" data-name="${u.id}" data-cur="${esc(u.full_name || '')}" title="Rename">✎</button><small>${esc(u.email || '')}</small></div></div>
-    <div class="right"><select data-role="${u.id}" style="width:auto">
+    <div class="right">${u.role !== 'owner' ? `<button class="btn small" data-pw="${u.id}" data-who="${esc(u.full_name || u.email || '')}">🔑 Set password</button>` : ''}
+      <select data-role="${u.id}" style="width:auto">
       <option value="owner" ${u.role === 'owner' ? 'selected' : ''}>Owner</option>
       <option value="staff" ${u.role === 'staff' ? 'selected' : ''}>Staff</option>
       <option value="pending" ${u.role === 'pending' ? 'selected' : ''}>Blocked (no access)</option>

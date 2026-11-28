@@ -518,3 +518,61 @@ grant  execute on function public.my_role()                                   to
 grant  execute on function public.create_sale(jsonb, text, numeric, text, text, bigint) to authenticated;
 grant  execute on function public.void_sale(bigint)                           to authenticated;
 grant  execute on function public.add_purchase(bigint, numeric, numeric, text, text) to authenticated;
+
+-- ---------- Version 7: Owner cashier ka password set kare ----------
+-- Password dikhaya nahi ja sakta (encrypted hota hai); owner sirf naya set kar sakta hai, aur sirf staff/blocked user ka.
+create extension if not exists pgcrypto with schema extensions;
+create or replace function public.set_staff_password(p_user uuid, p_password text)
+returns void language plpgsql security definer set search_path = public, extensions, auth as $$
+begin
+  if coalesce(public.my_role(), '') <> 'owner' then raise exception 'Only the owner can change passwords'; end if;
+  if p_password is null or length(p_password) < 8 then raise exception 'Password must be at least 8 characters'; end if;
+  if not exists (select 1 from public.profiles where id = p_user and role in ('staff', 'pending')) then
+    raise exception 'You can only set the password of a cashier';
+  end if;
+  update auth.users set encrypted_password = extensions.crypt(p_password, extensions.gen_salt('bf')), updated_at = now()
+  where id = p_user;
+  if not found then raise exception 'User not found'; end if;
+end $$;
+revoke execute on function public.set_staff_password(uuid, text) from public, anon;
+grant  execute on function public.set_staff_password(uuid, text) to authenticated;
+
+-- ================= v8: Purana udhaar (bina stock kaate khate mein raqam) =================
+create table if not exists public.khata_old (
+  id           bigint generated always as identity primary key,
+  created_at   timestamptz not null default now(),
+  created_by   uuid references public.profiles(id) default auth.uid(),
+  customer_id  bigint not null references public.customers(id),
+  amount       numeric(14,2) not null check (amount > 0),
+  note         text
+);
+create index if not exists khata_old_customer_idx on public.khata_old(customer_id);
+alter table public.khata_old enable row level security;
+drop policy if exists khata_old_owner on public.khata_old;
+create policy khata_old_owner on public.khata_old for all to authenticated
+  using (public.my_role() = 'owner') with check (public.my_role() = 'owner');
+
+create or replace function public.customer_statement(p_customer bigint) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if coalesce(public.my_role(), '') not in ('owner','staff') then raise exception 'Not allowed'; end if;
+  return jsonb_build_object(
+    'balance',
+        coalesce((select sum(total) from public.sales where customer_id = p_customer and payment = 'credit' and not voided), 0)
+      + coalesce((select sum(amount) from public.khata_old where customer_id = p_customer), 0)
+      - coalesce((select sum(amount) from public.khata_payments where customer_id = p_customer), 0)
+      - coalesce((select sum(total) from public.sale_returns where customer_id = p_customer and payment = 'credit'), 0),
+    'entries', coalesce((select jsonb_agg(e order by (e->>'at') desc) from (
+        select jsonb_build_object('at', created_at, 'type', 'sale', 'ref', id, 'text', summary, 'amount', total) e
+          from public.sales where customer_id = p_customer and payment = 'credit' and not voided
+        union all
+        select jsonb_build_object('at', created_at, 'type', 'old', 'ref', id, 'text', note, 'amount', amount)
+          from public.khata_old where customer_id = p_customer
+        union all
+        select jsonb_build_object('at', created_at, 'type', 'payment', 'ref', id, 'text', note, 'amount', -amount)
+          from public.khata_payments where customer_id = p_customer
+        union all
+        select jsonb_build_object('at', created_at, 'type', 'return', 'ref', id, 'text', summary, 'amount', -total)
+          from public.sale_returns where customer_id = p_customer and payment = 'credit'
+      ) x), '[]'::jsonb));
+end $$;

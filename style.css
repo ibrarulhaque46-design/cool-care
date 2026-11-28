@@ -270,9 +270,10 @@ main { max-width: 860px; margin: 0 auto; padding: 14px 16px 100px; }
 
 /* forms */
 label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 10px; }
-input, select { width: 100%; padding: 11px 12px; border: 1px solid #c9d5e2; border-radius: 10px;
-  background: #fff; font-size: 16px; margin-top: 4px; }
-input:focus, select:focus { outline: 2px solid var(--blue); border-color: var(--blue); }
+input, select, textarea { width: 100%; padding: 11px 12px; border: 1px solid #c9d5e2; border-radius: 10px;
+  background: #fff; font: inherit; font-size: 16px; color: var(--text); margin-top: 4px; }
+textarea { display: block; resize: vertical; min-height: 80px; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--blue); border-color: var(--blue); }
 .search { margin: 0 0 8px; font-size: 17px; padding: 13px 14px; }
 .line-grid { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 8px; }
 .line-grid.two { grid-template-columns: 1fr 1fr; }
@@ -575,3 +576,12 @@ input[type="password"]::-ms-reveal, input[type="password"]::-ms-clear { display:
 .prof-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .prof-acts label.btn { cursor: pointer; }
 .prof-acts { align-items: center; } .prof-acts .btn { margin: 0; }
+.qrow{display:flex;gap:6px}.qrow input{flex:1;min-width:0}.qrow select{width:auto;flex:none}
+.qhint{display:block;margin-top:3px;font-size:12px;min-height:14px}
+.ou-tbl td { padding: 4px 3px; vertical-align: middle; }
+.ou-tbl input { margin: 0; padding: 8px; }
+.ou-tbl td:nth-child(2) { width: 70px; } .ou-tbl td:nth-child(3) { width: 95px; } .ou-tbl td:nth-child(4) { width: 90px; } .ou-tbl td:last-child { width: 28px; }
+.ou-total { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: #f3e8ff; }
+.ou-total b { font-size: 1.3rem; color: #7e22ce; }
+.ou-tbl input[type=number] { -moz-appearance: textfield; }
+.ou-tbl input::-webkit-outer-spin-button, .ou-tbl input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
