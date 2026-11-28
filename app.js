@@ -262,6 +262,11 @@ async function afterLogin(user) {
     return;
   }
   S.profile = data;
+  S.ownerPhoto = null;
+  if (data.role === 'staff') {
+    const r = await sb.rpc('owner_photo');
+    if (!r.error && typeof r.data === 'string' && /^data:image\//.test(r.data)) S.ownerPhoto = r.data;
+  }
   if (data.role === 'owner' || data.role === 'staff') store.set('cc_role', data.role === 'owner' ? 'owner' : 'cashier');
   if (data.role === 'pending') {
     app.innerHTML = `<div class="login-wrap"><div class="card login"><div class="logo big">⏳</div>
@@ -313,7 +318,8 @@ const TITLES = { home: 'Dashboard', sale: 'POS / Billing', stock: 'Products', lo
 const canSee = k => isOwner() || STAFF_VIEWS.includes(k);
 function initials(n) { return String(n || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase(); }
 // owner ki photo (agar lagi ho), warna naam ke huroof
-function avatarInner(p) {
+function avatarInner(p, shop) {
+  if (shop && !isOwner() && S.ownerPhoto) return `<img class="av-img" src="${esc(S.ownerPhoto)}" alt="">`;
   return isOwner() && p.avatar && /^data:image\//.test(p.avatar) ? `<img class="av-img" src="${esc(p.avatar)}" alt="">` : esc(initials(p.full_name));
 }
 // photo ko browser mein hi chhota (160x160 JPEG) kar do
@@ -342,9 +348,9 @@ function showApp() {
     ${SIDE.map(([g, list]) => { const l = list.filter(([k]) => canSee(k)); return l.length ? `<div class="side-group">${g === 'Owner' && !isOwner() ? 'Account' : g}</div>` +
       l.map(([k, ic, t]) => `<button class="side-item" data-nav="${k}"><span>${ic}</span>${t}</button>`).join('') : ''; }).join('')}
     <div class="side-user">
-      <div class="su-av">${avatarInner(p)}<i></i></div>
+      <div class="su-av">${avatarInner(p, true)}<i></i></div>
       <div class="su-info"><b>${esc(p.full_name || '')}</b><span class="su-role">${isOwner() ? '👑 Owner' : '🧾 Cashier'}</span></div>
-      <button class="su-btn su-out" id="sideLogout" title="Logout">⏻</button>
+      <button class="su-btn su-out" id="sideLogout" title="Logout"><svg class="pw-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></button>
     </div>
   </aside>
   <div class="main-col">
@@ -358,7 +364,7 @@ function showApp() {
     <div class="top-actions">
       ${isOwner() ? '<button class="icon-btn bell" id="bellBtn" title="Low stock alerts">🔔<span class="badge" id="lowBadge" hidden></span></button>' : ''}
       <button class="icon-btn desk-only" id="refreshBtn" title="Refresh">⟳</button>
-      <button class="me-btn mob-only" id="meBtn" title="Account">${avatarInner(p)}<i></i></button>
+      <button class="me-btn mob-only" id="meBtn" title="Account">${avatarInner(p, true)}<i></i></button>
     </div>
   </header>
   <nav class="nav">${NAV.filter(([k]) => isOwner() || STAFF_VIEWS.includes(k)).map(([k, ic, t]) => `<button data-nav="${k}"><span class="ic">${ic}</span>${t}</button>`).join('')}</nav>
@@ -377,7 +383,7 @@ function showApp() {
     const m = document.createElement('div');
     m.className = 'me-menu';
     m.innerHTML = `<div class="me-head"><b>${esc(p.full_name || '')}</b><small>${isOwner() ? '👑 Owner' : '🧾 Cashier'}</small></div>
-      <button data-m="refresh">🔄 Refresh</button><button data-m="menu">⚙️ Settings</button><button data-m="out" class="red">⏻ Logout</button>`;
+      <button data-m="refresh">🔄 Refresh</button><button data-m="menu">⚙️ Settings</button><button data-m="out" class="red"><svg class="pw-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg> Logout</button>`;
     document.body.appendChild(m);
     const close = () => { m.remove(); document.removeEventListener('click', close); };
     setTimeout(() => document.addEventListener('click', close));

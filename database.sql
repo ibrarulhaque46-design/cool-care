@@ -576,3 +576,14 @@ begin
           from public.sale_returns where customer_id = p_customer and payment = 'credit'
       ) x), '[]'::jsonb));
 end $$;
+
+-- ================= v9: Cashier ke header mein Owner ki photo =================
+-- sirf photo (koi aur profile data nahi); pehle owner ki jis ne photo lagai ho
+create or replace function public.owner_photo() returns text
+language sql stable security definer set search_path = public as $$
+  select avatar from public.profiles
+   where role = 'owner' and avatar is not null and coalesce(public.my_role(), '') in ('owner','staff')
+   order by created_at limit 1
+$$;
+revoke execute on function public.owner_photo() from public, anon;
+grant execute on function public.owner_photo() to authenticated;

@@ -585,3 +585,7 @@ input[type="password"]::-ms-reveal, input[type="password"]::-ms-clear { display:
 .ou-total b { font-size: 1.3rem; color: #7e22ce; }
 .ou-tbl input[type=number] { -moz-appearance: textfield; }
 .ou-tbl input::-webkit-outer-spin-button, .ou-tbl input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+/* photo ho to peela background na dikhe */
+.me-btn:has(.av-img), .su-av:has(.av-img), .prof-pic:has(.av-img) { background: none; box-shadow: none; }
+.pw-ic { width: 1.05em; height: 1.05em; vertical-align: -0.15em; display: inline-block; }
+.me-menu .pw-ic { margin-right: 6px; }
