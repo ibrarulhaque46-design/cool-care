@@ -2289,6 +2289,10 @@ function notchify(root) {
     l.classList.add('nf');
   });
 }
-new MutationObserver(() => notchify(document.body)).observe(document.body, { childList: true, subtree: true });
+let notchQ = false;
+new MutationObserver(() => {
+  if (notchQ) return; notchQ = true;
+  requestAnimationFrame(() => { notchQ = false; notchify(document.body); });
+}).observe(document.body, { childList: true, subtree: true });
 applyAnimSetting();
 init();

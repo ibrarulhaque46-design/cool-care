@@ -24,7 +24,11 @@
   <script src="app.js"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol === 'https:') {
-      navigator.serviceWorker.register('sw.js').catch(function () {});
+      var hadSW = !!navigator.serviceWorker.controller, reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (hadSW && !reloaded) { reloaded = true; location.reload(); }  // naya version aaya: ek dafa reload
+      });
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {});
     }
   </script>
 </body>
