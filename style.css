@@ -644,3 +644,12 @@ label.nf .qhint { margin-top: 4px; padding-left: 4px; }
 .prof-id { padding-top: 50px; }
 .prof-id small { margin-top: 2px; }
 .prof-rm { left: auto; right: 34px; bottom: -2px; }
+/* modal buttons: mobile par wrap, kabhi bahar na jayen */
+.modal-actions { flex-wrap: wrap; }
+.modal-actions .btn { min-width: 0; white-space: nowrap; }
+@media (max-width: 600px) { .modal-actions .btn { flex: 1 1 calc(50% - 8px); } }
+/* ledger: old udhaar line */
+.led-t { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.led-del { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: #fee2e2; color: #dc2626;
+  font-size: 11px; font-weight: 700; line-height: 20px; cursor: pointer; flex: none; }
+.led-items { display: block; line-height: 1.45; margin-top: 2px; }

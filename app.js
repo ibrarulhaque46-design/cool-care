@@ -1766,7 +1766,7 @@ function ledger(c) {
     <div class="scard b-purple" style="cursor:default;margin:10px 0"><small>Outstanding balance</small><b class="purple">${rs(b.balance)}</b>
       <em>${c.credit_limit > 0 ? 'Credit limit ' + rs(c.credit_limit) : 'No credit limit'}</em></div>
     ${entries.length ? `<div class="tbl-wrap" style="max-height:45vh;overflow:auto"><table class="tbl"><thead><tr><th>Date</th><th>Detail</th><th>Amount</th><th>Balance</th></tr></thead><tbody>
-      ${entries.slice().reverse().map(x => `<tr><td><small class="nowrap">${fmtDate(x.at)}</small></td><td>${esc(x.text)}${x.oldId ? ` <button class="link red" data-delold="${x.oldId}" title="Delete this entry">🗑</button>` : ''}<small>${esc(x.sub)}</small></td>
+      ${entries.slice().reverse().map(x => `<tr><td><small class="nowrap">${fmtDate(x.at)}</small></td><td><span class="led-t">${esc(x.text)}${x.oldId ? `<button class="led-del" data-delold="${x.oldId}" title="Delete this entry">✕</button>` : ''}</span>${x.oldId && x.sub ? `<small class="led-items">${x.sub.split(/, | · /).map(s => esc(s)).join('<br>')}</small>` : `<small>${esc(x.sub)}</small>`}</td>
         <td class="nowrap ${x.amt < 0 ? 'green' : ''}">${x.amt < 0 ? '− ' + rs(-x.amt) : '+ ' + rs(x.amt)}</td><td class="nowrap">${rs(x.bal)}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="empty">No udhaar history yet.</p>'}
     <div class="modal-actions">
