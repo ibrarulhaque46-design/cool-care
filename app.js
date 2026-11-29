@@ -845,10 +845,7 @@ async function loadCustAcct(c) {
   } catch (e) { if (box) box.innerHTML = `<small class="red">${esc(errMsg(e))}</small>`; }
 }
 function statementText(c, st) {
-  const lines = st.entries.slice().reverse().map(x =>
-    `${fmtDate(x.at)}  ${x.type === 'sale' ? 'Bill #' + x.ref : x.type === 'old' ? 'Old udhaar' : x.type === 'payment' ? 'Paid' : 'Returned'}${x.text ? ' (' + x.text + ')' : ''}  ${x.amount < 0 ? '−' : '+'}${rs(Math.abs(x.amount))}`);
-  return `*${C.SHOP_NAME} - ${C.SHOP_SUB}*\n*Udhaar statement: ${c.name}*\n${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}\n━━━━━━━━━━━━\n` +
-    (lines.length ? lines.join('\n') : 'No entries') + `\n━━━━━━━━━━━━\n*Balance due: ${rs(st.balance)}*`;
+  return reminderMsg(c, st.balance, st.entries[0] && st.entries[0].at);
 }
 function statementModal(c, st) {
   const label = { sale: 'Udhaar sale', old: 'Old udhaar', payment: 'Payment received', return: 'Items returned' };
@@ -857,11 +854,11 @@ function statementModal(c, st) {
     <div class="scard b-purple" style="cursor:default;margin:10px 0"><small>Balance due</small><b class="purple">${rs(st.balance)}</b></div>
     ${st.entries.length ? `<div class="tbl-wrap" style="max-height:45vh;overflow:auto"><table class="tbl"><thead><tr><th>Date</th><th>Detail</th><th>Amount</th></tr></thead><tbody>
       ${st.entries.map(x => `<tr><td><small class="nowrap">${fmtDate(x.at)}<br>${fmtTime(x.at)}</small></td>
-        <td>${label[x.type]}${x.type === 'sale' ? ' #' + x.ref : ''}<small>${esc(x.text || '')}</small></td>
+        <td>${label[x.type]}${x.type === 'sale' ? ' #' + x.ref : ''}${x.type === 'old' && x.text ? `<small class="led-items">${x.text.split(/, | · /).map(s => esc(s)).join('<br>')}</small>` : `<small>${esc(x.text || '')}</small>`}</td>
         <td class="nowrap ${x.amount < 0 ? 'green' : ''}">${x.amount < 0 ? '− ' : '+ '}${rs(Math.abs(x.amount))}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="empty">No udhaar history yet.</p>'}
     <div class="modal-actions">
-      <button class="btn" id="stSend">💬 Send to customer</button>
+      <button class="btn" id="stSend">💬 Send</button>
       <button class="btn primary" data-close>Close</button>
     </div>`);
   $('#stSend', m).onclick = () => { const t = statementText(c, st); c.phone ? window.open(waLink(c.phone, t), '_blank') : shareText(t); };
@@ -1729,8 +1726,13 @@ function oldUdhaarForm(c) {
 }
 function remind(c) {
   if (!c) return;
-  const b = balOf(c.id), line = '━━━━━━━━━━━━━━';
-  const msg = [
+  const b = balOf(c.id);
+  window.open(waLink(c.phone, reminderMsg(c, b.balance, b.last)), '_blank');
+}
+// WhatsApp udhaar message (owner aur cashier dono ka ek hi design)
+function reminderMsg(c, balance, last) {
+  const line = '━━━━━━━━━━━━━━';
+  return [
     `🧊 *${C.SHOP_NAME} - ${C.SHOP_SUB}*`,
     C.SHOP_TAG ? `_${C.SHOP_TAG}_` : '',
     line,
@@ -1738,8 +1740,8 @@ function remind(c) {
     '',
     'This is a friendly reminder of your pending balance:',
     '',
-    `💰 *Outstanding: ${rs(b.balance)}*`,
-    b.last ? `📅 Last entry: ${fmtDate(b.last)}` : '',
+    `💰 *Outstanding: ${rs(balance)}*`,
+    last ? `📅 Last entry: ${fmtDate(last)}` : '',
     '',
     'Kindly clear it at your earliest convenience.',
     'Thank you for your business! 🙏',
@@ -1747,7 +1749,6 @@ function remind(c) {
     C.SHOP_PHONE ? `📞 ${C.SHOP_PHONE}` : '',
     C.SHOP_ADDRESS ? `📍 ${C.SHOP_ADDRESS}` : ''
   ].filter((x, i, a) => x !== '' || (a[i - 1] !== '' && a[i - 1] !== undefined)).join('\n');
-  window.open(waLink(c.phone, msg), '_blank');
 }
 function ledger(c) {
   if (!c) return;
