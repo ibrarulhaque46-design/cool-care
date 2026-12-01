@@ -1651,7 +1651,7 @@ function oldUdhaarForm(c) {
       </div>
       <div id="ouItemBox" hidden>
         <div class="ou-entry">
-          <label>Item<input id="ouN" list="ouItems" placeholder="Type or pick a product" autocomplete="off"></label>
+          <div class="ou-nwrap"><label>Item<input id="ouN" placeholder="Type to search products" autocomplete="off"></label><div class="ou-sug" id="ouSug" hidden></div></div>
           <div class="ou-eg">
             <label>Qty<input id="ouQ" type="number" min="0" step="any" value="1" inputmode="decimal"></label>
             <label>Rate<input id="ouR" type="number" min="0" step="any" inputmode="numeric"></label>
@@ -1659,7 +1659,6 @@ function oldUdhaarForm(c) {
           </div>
         </div>
         <div id="ouList"></div>
-        <datalist id="ouItems">${S.items.map(i => `<option value="${esc(i.name)}">`).join('')}</datalist>
       </div>
       <div class="ou-total"><span id="ouTotL">Total</span><b id="ouTotal">Rs 0</b></div>
       <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">✔ Add to khata</button></div>
@@ -1691,11 +1690,25 @@ function oldUdhaarForm(c) {
   };
   draw();
   $('#ouAdd', m).onclick = addEntry;
-  eN.oninput = () => { const it = S.items.find(i => i.name === eN.value); if (it) { eR.value = it.sale_price; eQ.select(); } };
+  // apni suggestion list (mobile par datalist kaam nahi karti)
+  const sug = $('#ouSug', m);
+  let hits = [], hi = 0;
+  const pick = it => { eN.value = it.name; eR.value = it.sale_price; sug.hidden = true; eQ.select(); };
+  const showSug = () => {
+    const w = eN.value.trim().toLowerCase();
+    hits = w ? S.items.filter(i => (i.name + ' ' + (i.company || '') + ' ' + (i.category || '')).toLowerCase().includes(w)).slice(0, 6) : [];
+    hi = 0;
+    sug.innerHTML = hits.map((i, k) => `<button type="button" data-k="${k}" class="${k === 0 ? 'on' : ''}"><b>${esc(i.name)}</b><small>${esc([i.company, i.category].filter(Boolean).join(' · '))}</small><span>${rs(i.sale_price)}</span></button>`).join('');
+    sug.hidden = !hits.length;
+  };
+  eN.oninput = showSug;
+  eN.onblur = () => setTimeout(() => { sug.hidden = true; }, 150);
+  sug.onmousedown = e => e.preventDefault();
+  sug.onclick = e => { const b = e.target.closest('[data-k]'); if (b) pick(hits[+b.dataset.k]); };
   [eN, eQ, eR].forEach(el => el.onkeydown = e => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    if (el === eN) eQ.select(); else if (el === eQ) eR.focus(); else addEntry();
+    if (el === eN) { if (!sug.hidden && hits[hi]) pick(hits[hi]); else eQ.select(); } else if (el === eQ) eR.focus(); else addEntry();
   });
   list.onclick = e => { const d = e.target.closest('[data-del]'); if (d) { items.splice(+d.dataset.del, 1); draw(); } };
   $('#ouMode', m).onclick = e => {
