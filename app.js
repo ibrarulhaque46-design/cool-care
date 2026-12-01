@@ -939,6 +939,10 @@ async function saveSale() {
   const cust = custById(ex.customer_id);
   const receipt = { id: data, lines, disc, cust: cust ? cust.name : '', phone: cust && cust.phone, payment: ex.payment,
     total: lines.reduce((s, l) => s + l.amount, 0) - disc, date: new Date(), seller: S.profile.full_name };
+  // udhaar bill: purana baqaya + kul baqaya bhi dikhao
+  if (ex.payment === 'credit' && cust) {
+    try { const st = await custStatement(cust.id); receipt.due = st.balance; receipt.prev = Math.round((st.balance - receipt.total) * 100) / 100; } catch (_) {}
+  }
   S.cart = []; S.saleExtra = null;
   await loadItems();
   render();
@@ -947,6 +951,37 @@ async function saveSale() {
   showReceipt(receipt, true);
 }
 
+// WhatsApp bill (professional design)
+function billMsg(r) {
+  const credit = r.payment === 'credit', line = '━━━━━━━━━━━━━━';
+  // cash bill: pehle wala saada design
+  if (!credit) return `*${C.SHOP_NAME} - ${C.SHOP_SUB}*\nBill #${r.id} (Cash)\n` +
+    r.lines.map(l => `${trim3(l.entered_qty)} ${l.entered_unit || ''} ${l.name} = ${rs(l.amount)}`).join('\n') +
+    (r.disc ? `\nDiscount: -${rs(r.disc)}` : '') + `\n*Total: ${rs(r.total)}*`;
+  const when = r.date.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+  const items = r.lines.map((l, i) => {
+    const q = Number(l.entered_qty) || 0, rate = q ? Math.round(l.amount / q * 100) / 100 : 0;
+    return `${i + 1}. ${l.name}\n     ${trim3(q)} ${l.entered_unit || ''} × ${rs(rate)} = *${rs(l.amount)}*`;
+  });
+  const out = [
+    `🧊 *${C.SHOP_NAME} - ${C.SHOP_SUB}*`,
+    C.SHOP_TAG ? `_${C.SHOP_TAG}_` : null,
+    line,
+    `🧾 *Bill #${r.id}* · ${credit ? 'Udhaar' : 'Cash'}`,
+    `📅 ${when}`,
+    r.cust ? `👤 ${r.cust}` : null,
+    line,
+    ...items,
+    line,
+    r.disc ? `Subtotal: ${rs(r.total + r.disc)}` : null,
+    r.disc ? `Discount: − ${rs(r.disc)}` : null,
+    `💰 *Bill total: ${rs(r.total)}*`,
+    credit ? null : '✅ Paid in cash'
+  ];
+  if (credit && r.due != null) out.push('', '📒 *Udhaar account*', `Previous balance: ${rs(r.prev)}`, `This bill: + ${rs(r.total)}`, `*Total due: ${rs(r.due)}*`);
+  out.push(line, 'Quality parts, trusted service. Thank you! 🔧', C.SHOP_PHONE ? `📞 ${C.SHOP_PHONE}` : null, C.SHOP_ADDRESS ? `📍 ${C.SHOP_ADDRESS}` : null);
+  return out.filter(x => x != null).join('\n');
+}
 function showReceipt(r, fresh) {
   const credit = r.payment === 'credit';
   const m = openModal(`
@@ -962,6 +997,8 @@ function showReceipt(r, fresh) {
       <hr>
       ${r.disc ? `<table><tr><td>Discount</td><td>- ${rs(r.disc)}</td></tr></table>` : ''}
       <table><tr><td><b>TOTAL</b></td><td><b>${rs(r.total)}</b></td></tr></table>
+      ${credit && r.due != null ? `<table class="r-due"><tr><td>This bill</td><td>${rs(r.total)}</td></tr><tr><td>Previous balance</td><td>${rs(r.prev)}</td></tr>
+        <tr class="r-tot"><td><b>Total due</b></td><td><b>${rs(r.due)}</b></td></tr></table>` : ''}
       <div class="c"><small>Thank you! Please visit again.</small></div>
     </div>
     <div class="modal-actions">
@@ -969,9 +1006,7 @@ function showReceipt(r, fresh) {
       <button class="btn" id="printBill">🖨 Print</button>
       <button class="btn primary" data-close>Done</button>
     </div>`);
-  const text = `*${C.SHOP_NAME} - ${C.SHOP_SUB}*\nBill #${r.id} (${credit ? 'Udhaar' : 'Cash'})\n` +
-    r.lines.map(l => `${trim3(l.entered_qty)} ${l.entered_unit || ''} ${l.name} = ${rs(l.amount)}`).join('\n') +
-    (r.disc ? `\nDiscount: -${rs(r.disc)}` : '') + `\n*Total: ${rs(r.total)}*`;
+  const text = billMsg(r);
   $('#printBill', m).onclick = () => window.print();
   $('#shareBill', m).onclick = () => r.phone ? window.open(waLink(r.phone, text), '_blank') : shareText(text);
 }
