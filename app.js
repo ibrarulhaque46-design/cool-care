@@ -1650,57 +1650,63 @@ function oldUdhaarForm(c) {
         <label>Note<input name="note" placeholder="optional, e.g. Old pending balance"></label>
       </div>
       <div id="ouItemBox" hidden>
-      <div class="tbl-wrap"><table class="tbl ou-tbl">
-        <thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th><th></th></tr></thead>
-        <tbody id="ouRows"></tbody>
-      </table></div>
-      <datalist id="ouItems">${S.items.map(i => `<option value="${esc(i.name)}">`).join('')}</datalist>
-      <button type="button" class="btn small" id="ouAdd">＋ Add item</button>
+        <div class="ou-entry">
+          <label>Item<input id="ouN" list="ouItems" placeholder="Type or pick a product" autocomplete="off"></label>
+          <div class="ou-eg">
+            <label>Qty<input id="ouQ" type="number" min="0" step="any" value="1" inputmode="decimal"></label>
+            <label>Rate<input id="ouR" type="number" min="0" step="any" inputmode="numeric"></label>
+            <button type="button" class="ou-plus" id="ouAdd" title="Add item">＋</button>
+          </div>
+        </div>
+        <div id="ouList"></div>
+        <datalist id="ouItems">${S.items.map(i => `<option value="${esc(i.name)}">`).join('')}</datalist>
       </div>
-      <div class="ou-total"><span>Total</span><b id="ouTotal">Rs 0</b></div>
+      <div class="ou-total"><span id="ouTotL">Total</span><b id="ouTotal">Rs 0</b></div>
       <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">✔ Add to khata</button></div>
     </form>`);
-  const f = $('#oldForm', m), body = $('#ouRows', m);
-  const rowHtml = () => `<tr>
-    <td><input class="ou-n" list="ouItems" placeholder="Item name"></td>
-    <td><input class="ou-q" type="number" min="0" step="any" value="1" inputmode="decimal"></td>
-    <td><input class="ou-r" type="number" min="0" step="any" placeholder="0" inputmode="numeric"></td>
-    <td class="nowrap ou-a">—</td>
-    <td><button type="button" class="link red ou-x" title="Remove">✕</button></td></tr>`;
-  const lines = () => [...body.rows].map(tr => {
-    const name = $('.ou-n', tr).value.trim(), qty = Number($('.ou-q', tr).value) || 0, rate = Number($('.ou-r', tr).value) || 0;
-    return { tr, name, qty, rate, amt: Math.round(qty * rate * 100) / 100 };
-  });
-  let mode = 'amt';
+  const f = $('#oldForm', m), list = $('#ouList', m), eN = $('#ouN', m), eQ = $('#ouQ', m), eR = $('#ouR', m);
+  let mode = 'amt', items = [];
+  const total = () => Math.round(items.reduce((t, l) => t + l.amt, 0) * 100) / 100;
   const recalc = () => {
-    let t = 0;
-    lines().forEach(l => { $('.ou-a', l.tr).textContent = l.amt ? rs(l.amt) : '—'; t += l.amt; });
-    if (mode === 'amt') t = Number(f.amount.value) || 0;
+    const t = mode === 'amt' ? (Number(f.amount.value) || 0) : total();
     $('#ouTotal', m).textContent = rs(t);
-    return t;
+    $('#ouTotL', m).textContent = mode === 'items' && items.length ? `Total (${items.length} item${items.length === 1 ? '' : 's'})` : 'Total';
   };
-  const addRow = () => { body.insertAdjacentHTML('beforeend', rowHtml()); $('.ou-n', body.lastElementChild).focus(); };
-  addRow();
-  $('#ouAdd', m).onclick = addRow;
+  const draw = () => {
+    list.innerHTML = items.map((l, i) => `<div class="ou-it"><span class="ou-no">${i + 1}</span>
+      <div class="ou-nm"><b>${esc(l.name)}</b><small>${trim3(l.qty)} × ${rs(l.rate).replace('Rs ', '')}</small></div>
+      <span class="ou-am">${rs(l.amt)}</span><button type="button" class="ou-del" data-del="${i}" title="Remove">✕</button></div>`).join('')
+      || '<p class="ou-empty">No items yet. Fill in above and tap ＋</p>';
+    recalc();
+  };
+  // upar likha hua item list mein daalo; true = kuch add hua
+  const addEntry = () => {
+    const name = eN.value.trim(), qty = Number(eQ.value) || 0, rate = Number(eR.value) || 0;
+    if (!name && !rate) return false;
+    if (!name) { toast('Enter the item name', 'bad'); eN.focus(); return null; }
+    if (!(qty > 0) || !(rate > 0)) { toast('Enter qty and rate', 'bad'); (qty > 0 ? eR : eQ).focus(); return null; }
+    items.push({ name, qty, rate, amt: Math.round(qty * rate * 100) / 100 });
+    eN.value = ''; eQ.value = 1; eR.value = ''; draw(); eN.focus();
+    return true;
+  };
+  draw();
+  $('#ouAdd', m).onclick = addEntry;
+  eN.oninput = () => { const it = S.items.find(i => i.name === eN.value); if (it) { eR.value = it.sale_price; eQ.select(); } };
+  [eN, eQ, eR].forEach(el => el.onkeydown = e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (el === eN) eQ.select(); else if (el === eQ) eR.focus(); else addEntry();
+  });
+  list.onclick = e => { const d = e.target.closest('[data-del]'); if (d) { items.splice(+d.dataset.del, 1); draw(); } };
   $('#ouMode', m).onclick = e => {
     const b = e.target.closest('[data-mode]'); if (!b) return;
     mode = b.dataset.mode;
     $('#ouMode', m).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
     $('#ouAmtBox', m).hidden = mode !== 'amt'; $('#ouItemBox', m).hidden = mode !== 'items';
-    recalc(); (mode === 'amt' ? f.amount : $('.ou-n', body)).focus();
+    recalc(); (mode === 'amt' ? f.amount : eN).focus();
   };
   f.amount.oninput = recalc;
   f.amount.focus();
-  body.oninput = e => {
-    const tr = e.target.closest('tr');
-    if (e.target.classList.contains('ou-n')) {
-      const it = S.items.find(i => i.name === e.target.value);
-      if (it && !$('.ou-r', tr).value) $('.ou-r', tr).value = it.sale_price;
-    }
-    recalc();
-  };
-  body.onclick = e => { if (e.target.closest('.ou-x')) { e.target.closest('tr').remove(); if (!body.rows.length) addRow(); recalc(); } };
-  body.onkeydown = e => { if (e.key === 'Enter' && e.target.classList.contains('ou-r')) { e.preventDefault(); addRow(); } };
   f.onsubmit = async e => {
     e.preventDefault();
     let amount, note;
@@ -1709,11 +1715,10 @@ function oldUdhaarForm(c) {
       if (!(amount > 0)) return toast('Enter an amount', 'bad');
       note = [f.ref.value.trim(), f.note.value.trim()].filter(Boolean).join(' · ') || null;
     } else {
-      const ls = lines().filter(l => l.amt > 0);
-      if (lines().some(l => l.name && !l.amt)) return toast('Enter qty and rate for every item', 'bad');
-      amount = Math.round(ls.reduce((s, l) => s + l.amt, 0) * 100) / 100;
-      if (!(amount > 0)) return toast('Add at least one item with a rate', 'bad');
-      note = [f.ref.value.trim(), ls.map(l => `${l.name || 'Item'} ${trim3(l.qty)}×${l.rate}=${l.amt}`).join(', ')].filter(Boolean).join(' · ');
+      if (addEntry() === null) return;   // upar adhoora item
+      amount = total();
+      if (!(amount > 0)) return toast('Add at least one item', 'bad');
+      note = [f.ref.value.trim(), items.map(l => `${l.name} ${trim3(l.qty)}×${l.rate}=${l.amt}`).join(', ')].filter(Boolean).join(' · ');
     }
     const btn = f.querySelector('.btn.primary'); btn.disabled = true;
     const at = new Date(f.date.value + 'T12:00:00').toISOString();
