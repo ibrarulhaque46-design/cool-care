@@ -306,6 +306,7 @@ const NAV = [
   ['stock', '📦', 'Stock'],
   ['udhaar', '📒', 'Udhaar'],
   ['report', '📊', 'History'],
+  ['mysales', '📊', 'My sales'],
   ['menu', '☰', 'Menu']
 ];
 // jo screens nav mein nahi, wo kis tab ke neeche highlight hon
@@ -313,14 +314,14 @@ const NAV_PARENT = { low: 'home', purchase: 'menu', users: 'menu' };
 
 // Laptop sidebar: groups
 const SIDE = [
-  ['Sales', [['home', '🏠', 'Dashboard'], ['sale', '🧾', 'POS / Billing'], ['report', '🧾', 'Sales History']]],
+  ['Sales', [['home', '🏠', 'Dashboard'], ['sale', '🧾', 'POS / Billing'], ['report', '🧾', 'Sales History'], ['mysales', '🧾', 'My sales']]],
   ['Customers', [['udhaar', '📒', 'Customers & Khata']]],
   ['Stock', [['stock', '📦', 'Products'], ['low', '📋', 'Inventory'], ['purchase', '🚚', 'Purchase']]],
   ['Owner', [['users', '👥', 'Users / Staff'], ['menu', '⚙️', 'Settings']]]
 ];
 const TITLES = { home: 'Dashboard', sale: 'POS / Billing', stock: 'Products', low: 'Inventory', udhaar: 'Customers & Khata',
-  report: 'Sales History', menu: 'Settings', purchase: 'Purchase', users: 'Users / Staff' };
-const canSee = k => isOwner() || STAFF_VIEWS.includes(k);
+  report: 'Sales History', mysales: 'My sales', menu: 'Settings', purchase: 'Purchase', users: 'Users / Staff' };
+const canSee = k => k === 'mysales' ? !isOwner() : isOwner() || STAFF_VIEWS.includes(k);
 function initials(n) { return String(n || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase(); }
 // owner ki photo (agar lagi ho), warna naam ke huroof
 function avatarInner(p, shop) {
@@ -372,7 +373,7 @@ function showApp() {
       <button class="me-btn mob-only" id="meBtn" title="Account">${avatarInner(p, true)}<i></i></button>
     </div>
   </header>
-  <nav class="nav">${NAV.filter(([k]) => isOwner() || STAFF_VIEWS.includes(k)).map(([k, ic, t]) => `<button data-nav="${k}"><span class="ic">${ic}</span>${t}</button>`).join('')}</nav>
+  <nav class="nav">${NAV.filter(([k]) => canSee(k)).map(([k, ic, t]) => `<button data-nav="${k}"><span class="ic">${ic}</span>${t}</button>`).join('')}</nav>
   <main id="view"></main>
   </div></div>
   <button class="fab" id="fab" title="New sale">＋</button>`;
@@ -403,7 +404,7 @@ function showApp() {
   render();
 }
 // Staff (cashier) sirf yeh screens dekh sakta hai
-const STAFF_VIEWS = ['sale', 'stock', 'menu'];
+const STAFF_VIEWS = ['sale', 'stock', 'mysales', 'menu'];
 function go(view) { S.view = view; render(); window.scrollTo(0, 0); }
 function updateBadge() {
   const n = S.items.filter(isLow).length, b = $('#lowBadge');
@@ -422,7 +423,7 @@ function render() {
   const v = $('#view');
   if (!v) return;
   v.onclick = v.oninput = v.onchange = null;
-  ({ home: viewHome, sale: viewSale, stock: viewStock, low: viewLow, udhaar: viewUdhaar, report: viewReport, menu: viewMenu, purchase: viewPurchase, users: viewUsers }[S.view] || viewHome)(v);
+  ({ home: viewHome, sale: viewSale, stock: viewStock, low: viewLow, udhaar: viewUdhaar, report: viewReport, mysales: viewMySales, menu: viewMenu, purchase: viewPurchase, users: viewUsers }[S.view] || viewHome)(v);
 }
 
 /* ---------------- HOME ---------------- */
@@ -1570,9 +1571,11 @@ function drawReport() {
       <td class="nowrap">${isOwner() ? `<button class="btn small" data-view="${s.id}">View</button>` : ''}${isOwner() && !s.voided ? ` <button class="btn small danger" data-void="${s.id}">Cancel</button>` : ''}</td>
     </tr>`).join('') : '<tr><td colspan="7" class="empty">No sales in this period.</td></tr>';
 }
-async function viewBill(id) {
-  const s = (S.repData.sales || []).find(x => x.id === id);
-  const { data, error } = await sb.from('sale_lines').select('item_name, entered_qty, entered_unit, qty, amount').eq('sale_id', id).order('id');
+async function viewBill(id, s0) {
+  const s = s0 || ((S.repData && S.repData.sales) || []).find(x => x.id === id);
+  const { data, error } = isOwner()
+    ? await sb.from('sale_lines').select('item_name, entered_qty, entered_unit, qty, amount').eq('sale_id', id).order('id')
+    : await sb.rpc('bill_lines', { p_sale: id });
   if (error || !s) return toast(error ? errMsg(error) : 'Bill not found', 'bad');
   const cust = custById(s.customer_id);
   const r = { id, lines: data.map(l => ({ name: l.item_name, entered_qty: l.entered_qty ?? l.qty, entered_unit: l.entered_unit, amount: Number(l.amount) })),
@@ -1590,12 +1593,60 @@ async function viewBill(id) {
   showReceipt(r);
   // owner bill se seedha maal wapis le sakta hai (cash bhi)
   const acts = $('#modal .modal-actions');
-  if (isOwner() && !s.voided && acts) {
+  if ((isOwner() || S.view === 'mysales') && !s.voided && acts) {
     const b = document.createElement('button');
     b.className = 'btn'; b.textContent = '↩ Return';
     b.onclick = () => returnModal({ sale: id });
     acts.insertBefore(b, acts.lastElementChild);
   }
+}
+
+/* ---------------- MY SALES (cashier: sirf apne bill) ---------------- */
+function viewMySales(v) {
+  S.my = S.my || { days: 1, q: '' };
+  v.innerHTML = pageHead('My sales', 'Bills you made. Tap a bill to see, print or send it.') + `
+  <section class="card">
+    <div class="toolbar">
+      <input id="myq" class="search" placeholder="🔍 Bill # or customer..." autocomplete="off" value="${esc(S.my.q)}">
+      <div class="seg2 my-days">${[[1, 'Today'], [7, '7 days'], [30, '30 days']].map(([d, t]) => `<button type="button" data-days="${d}" class="${S.my.days === d ? 'on' : ''}">${t}</button>`).join('')}</div>
+    </div>
+    <div id="myChips" class="chips"></div>
+    <div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>Bill</th><th class="hide-m">Customer</th><th>Type</th><th>Total</th><th></th></tr></thead>
+      <tbody id="myRows"><tr><td colspan="5" class="empty">Loading...</td></tr></tbody>
+    </table></div>
+  </section>`;
+  v.onclick = e => {
+    const d = e.target.closest('[data-days]'); if (d) { S.my.days = +d.dataset.days; return viewMySales(v); }
+    const r = e.target.closest('[data-myret]'); if (r) return returnModal({ sale: +r.dataset.myret });
+    const b = e.target.closest('[data-myview]'); if (b) { const s = (S.myData || []).find(x => x.id === +b.dataset.myview); return viewBill(s.id, s); }
+
+  };
+  v.oninput = e => { if (e.target.id === 'myq') { S.my.q = e.target.value; drawMySales(); } };
+  loadMySales();
+}
+async function loadMySales() {
+  const from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - (S.my.days - 1));
+  const { data, error } = await fetchAll(() => sb.from('sales')
+    .select('id, created_at, total, discount, voided, customer, customer_id, summary, payment, pay_method, seller_name')
+    .eq('created_by', S.user.id).gte('created_at', from.toISOString()).order('id', { ascending: false }));
+  if (error) { const b = $('#myRows'); if (b) b.innerHTML = `<tr><td colspan="5" class="empty red">${esc(errMsg(error))}</td></tr>`; return; }
+  S.myData = data; drawMySales();
+}
+function drawMySales() {
+  const box = $('#myRows'); if (!box || !S.myData) return;
+  const w = S.my.q.trim().toLowerCase().replace('#', '');
+  const list = S.myData.filter(s => !w || String(s.id) === w || (s.customer || '').toLowerCase().includes(w) || (s.summary || '').toLowerCase().includes(w));
+  const ok = list.filter(s => !s.voided);
+  $('#myChips').innerHTML = `<span class="schip">${ok.length} bill${ok.length === 1 ? '' : 's'}</span><span class="schip green">Total ${rs(ok.reduce((t, s) => t + Number(s.total), 0))}</span>`;
+  const multi = S.my.days > 1;
+  box.innerHTML = list.length ? list.map(s => `<tr class="my-row ${s.voided ? 'voided' : ''}" data-myview="${s.id}">
+    <td class="nowrap"><b>#${s.id}</b><small>${multi ? fmtDate(s.created_at) + ' ' : ''}${fmtTime(s.created_at)}</small></td>
+    <td class="hide-m">${esc(s.customer || 'Walk-in')}<small>${esc(s.summary || '')}</small></td>
+    <td><span class="pill ${s.payment === 'credit' ? 'amber' : s.pay_method && s.pay_method !== 'cash' ? 'blue' : ''}">${s.payment === 'credit' ? 'Udhaar' : payName(s.pay_method)}</span></td>
+    <td class="nowrap"><b class="amt">${rs(s.total)}</b>${s.voided ? '<small class="red">Cancelled</small>' : ''}</td>
+    <td class="nowrap my-acts">${s.voided ? '' : `<button class="btn small" data-myret="${s.id}" title="Return items">↩</button>`}</td>
+  </tr>`).join('') : `<tr><td colspan="5" class="empty">No bills ${S.my.days === 1 ? 'today' : 'in this period'}.</td></tr>`;
 }
 
 /* ---------------- CUSTOMERS & KHATA (Udhaar) ---------------- */
