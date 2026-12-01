@@ -587,3 +587,24 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public.owner_photo() from public, anon;
 grant execute on function public.owner_photo() to authenticated;
+
+-- ================= v10: Payment method (Cash / JazzCash / EasyPaisa / Bank) =================
+alter table public.sales add column if not exists pay_method text not null default 'cash';
+alter table public.sales drop constraint if exists sales_pay_method_check;
+alter table public.sales add constraint sales_pay_method_check check (pay_method in ('cash','jazzcash','easypaisa','bank'));
+alter table public.khata_payments add column if not exists pay_method text not null default 'cash';
+alter table public.khata_payments drop constraint if exists khata_pay_method_check;
+alter table public.khata_payments add constraint khata_pay_method_check check (pay_method in ('cash','jazzcash','easypaisa','bank'));
+
+-- sale ke foran baad tareeqa lagao: owner kisi bhi bill par, cashier sirf apne bill par
+create or replace function public.set_sale_method(p_sale bigint, p_method text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(public.my_role(), '') not in ('owner','staff') then raise exception 'Not allowed'; end if;
+  if p_method not in ('cash','jazzcash','easypaisa','bank') then raise exception 'Unknown payment method'; end if;
+  update public.sales set pay_method = p_method
+   where id = p_sale and payment = 'cash' and (public.my_role() = 'owner' or created_by = auth.uid());
+  if not found then raise exception 'Bill not found'; end if;
+end $$;
+revoke execute on function public.set_sale_method(bigint, text) from public, anon;
+grant  execute on function public.set_sale_method(bigint, text) to authenticated;

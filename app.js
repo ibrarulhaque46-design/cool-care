@@ -25,6 +25,11 @@ const isLow = i => Number(i.stock) <= Number(i.min_stock);
 const deviceType = () => /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobile' : 'laptop';
 const errMsg = e => (e && (e.message || e.error_description)) || 'Something went wrong';
 
+// paisa kaise mila
+const PAY_M = { cash: ['💵', 'Cash'], jazzcash: ['📱', 'JazzCash'], easypaisa: ['📱', 'EasyPaisa'], bank: ['🏦', 'Bank'] };
+const payName = m => (PAY_M[m] || PAY_M.cash)[1];
+const methodSeg = (id, cur) => `<div class="pm-seg" id="${id}">${Object.entries(PAY_M).map(([k, [ic, t]]) =>
+  `<button type="button" data-pm="${k}" class="${k === (cur || 'cash') ? 'on' : ''}">${ic} ${t}</button>`).join('')}</div>`;
 const SHORT = { piece: 'pc', kg: 'kg', gram: 'gram', litre: 'litre', ml: 'ml', meter: 'meter', feet: 'feet', gaz: 'gaz' };
 const CONV = {
   piece: [['piece', 1]],
@@ -460,7 +465,7 @@ function viewHome(v) {
 async function loadHome() {
   const hero = $('#hero');
   const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - 6);
-  const { data, error } = await sb.from('sales').select('id, created_at, total, voided, seller_name, summary, device, payment')
+  const { data, error } = await sb.from('sales').select('id, created_at, total, voided, seller_name, summary, device, payment, pay_method')
     .gte('created_at', start.toISOString()).order('created_at', { ascending: false }).limit(3000);
   if (hero !== $('#hero')) return; // user doosri screen par chala gaya
   if (error) { $('#hToday').textContent = '—'; $('#hCmp').textContent = errMsg(error); return; }
@@ -478,7 +483,9 @@ async function loadHome() {
   }
   const credToday = ok.filter(s => s.payment === 'credit' && dayStr(new Date(s.created_at)) === today.key).reduce((t, s) => t + Number(s.total), 0);
   countUp($('#hToday'), rs(today.total));
-  $('#hCmp').textContent = `Cash ${rs(today.total - credToday)} · Udhaar ${rs(credToday)} · ${cmp}`;
+  const byM = k => ok.filter(s => s.payment !== 'credit' && (s.pay_method || 'cash') === k && dayStr(new Date(s.created_at)) === today.key).reduce((t, s) => t + Number(s.total), 0);
+  const digital = ['jazzcash', 'easypaisa', 'bank'].map(k => [k, byM(k)]).filter(x => x[1]).map(([k, v]) => `${payName(k)} ${rs(v)}`);
+  $('#hCmp').textContent = [`Cash ${rs(byM('cash'))}`, ...digital, `Udhaar ${rs(credToday)}`, cmp].join(' · ');
   if (isOwner()) udhaarBalances().then(map => {
     const due = Object.values(map).filter(m => m.balance > 0);
     if ($('#hUdhaar')) { countUp($('#hUdhaar'), rs(due.reduce((t, m) => t + m.balance, 0))); $('#hUdhaarN').textContent = `${due.length} customer${due.length === 1 ? '' : 's'}`; }
@@ -530,7 +537,7 @@ async function udhaarBalances() {
   const [s, p] = await Promise.all([
     fetchAll(() => sb.from('sales').select('id, customer_id, total, created_at, summary').eq('payment', 'credit').eq('voided', false)
       .not('customer_id', 'is', null).order('id', { ascending: false })),
-    fetchAll(() => sb.from('khata_payments').select('id, customer_id, amount, created_at, note').order('id', { ascending: false }))
+    fetchAll(() => sb.from('khata_payments').select('id, customer_id, amount, created_at, note, pay_method').order('id', { ascending: false }))
   ]);
   if (s.error || p.error) throw (s.error || p.error);
   // udhaar wale returns bhi khata kam karte hain
@@ -640,7 +647,7 @@ document.addEventListener('keydown', e => {
 });
 
 function viewSale(v) {
-  S.saleExtra = S.saleExtra || { disc: '', payment: 'cash', customer_id: null };
+  S.saleExtra = S.saleExtra || { disc: '', payment: 'cash', method: 'cash', customer_id: null };
   const cats = catList();
   v.innerHTML = `
   <div class="pos">
@@ -666,6 +673,7 @@ function viewSale(v) {
         <h3>Customer</h3>
         <small class="lbl">Sale type</small>
         <div class="seg2" id="paySeg"><button type="button" data-pay="cash">💵 Cash</button><button type="button" data-pay="credit">📒 Udhaar (Credit)</button></div>
+        <div id="pmBox"></div>
         <div id="custBox"></div>
       </section>
       <section class="card">
@@ -697,6 +705,7 @@ function viewSale(v) {
     const inc = t.closest('[data-inc]'); if (inc) return step(+inc.dataset.inc, 1);
     const dec = t.closest('[data-dec]'); if (dec) return step(+dec.dataset.dec, -1);
     const pay = t.closest('[data-pay]'); if (pay) { ex.payment = pay.dataset.pay; renderCustBox(); return; }
+    const pm = t.closest('#posPm [data-pm]'); if (pm) { ex.method = pm.dataset.pm; renderCustBox(); return; }
     const cu = t.closest('[data-cust]'); if (cu) { ex.customer_id = +cu.dataset.cust; renderCustBox(); return; }
     if (t.closest('#custChange')) { ex.customer_id = null; renderCustBox(); const i = $('#custQ'); if (i) i.focus(); return; }
     if (t.closest('#custNew')) return customerForm(null, id => { ex.customer_id = id; renderCustBox(); }, ($('#custQ') || {}).value || '');
@@ -803,6 +812,8 @@ function renderCustBox() {
   if (!box) return;
   const ex = S.saleExtra;
   document.querySelectorAll('#paySeg [data-pay]').forEach(b => b.classList.toggle('on', b.dataset.pay === ex.payment));
+  const pmb = $('#pmBox');
+  if (pmb) pmb.innerHTML = ex.payment === 'cash' ? `<small class="lbl">Paid by</small>${methodSeg('posPm', ex.method)}` : '';
   const c = custById(ex.customer_id);
   if (c) {
     box.innerHTML = `<div class="cust-sel"><div class="avatar">${esc(initials(c.name))}</div>
@@ -936,8 +947,13 @@ async function saveSale() {
     btn.disabled = false; btn.innerHTML = saleBtnHtml;
     return toast('Sale not saved: ' + errMsg(error), 'bad');
   }
+  const method = ex.payment === 'cash' ? (ex.method || 'cash') : 'cash';
+  if (method !== 'cash') {
+    const r2 = await sb.rpc('set_sale_method', { p_sale: data, p_method: method });
+    if (r2.error) toast('Sale saved, but payment method not saved: ' + errMsg(r2.error), 'bad');
+  }
   const cust = custById(ex.customer_id);
-  const receipt = { id: data, lines, disc, cust: cust ? cust.name : '', phone: cust && cust.phone, payment: ex.payment,
+  const receipt = { id: data, lines, disc, cust: cust ? cust.name : '', phone: cust && cust.phone, payment: ex.payment, method,
     total: lines.reduce((s, l) => s + l.amount, 0) - disc, date: new Date(), seller: S.profile.full_name };
   // udhaar bill: purana baqaya + kul baqaya bhi dikhao
   if (ex.payment === 'credit' && cust) {
@@ -954,10 +970,6 @@ async function saveSale() {
 // WhatsApp bill (professional design)
 function billMsg(r) {
   const credit = r.payment === 'credit', line = '━━━━━━━━━━━━━━';
-  // cash bill: pehle wala saada design
-  if (!credit) return `*${C.SHOP_NAME} - ${C.SHOP_SUB}*\nBill #${r.id} (Cash)\n` +
-    r.lines.map(l => `${trim3(l.entered_qty)} ${l.entered_unit || ''} ${l.name} = ${rs(l.amount)}`).join('\n') +
-    (r.disc ? `\nDiscount: -${rs(r.disc)}` : '') + `\n*Total: ${rs(r.total)}*`;
   const when = r.date.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
   const items = r.lines.map((l, i) => {
     const q = Number(l.entered_qty) || 0, rate = q ? Math.round(l.amount / q * 100) / 100 : 0;
@@ -967,8 +979,8 @@ function billMsg(r) {
     `🧊 *${C.SHOP_NAME} - ${C.SHOP_SUB}*`,
     C.SHOP_TAG ? `_${C.SHOP_TAG}_` : null,
     line,
-    `🧾 *Bill #${r.id}* · ${credit ? 'Udhaar' : 'Cash'}`,
-    `📅 ${when}`,
+    `🧾 *Bill #${r.id}* · ${credit ? 'Udhaar' : payName(r.method)}`,
+    `🗓️ ${when}`,
     r.cust ? `👤 ${r.cust}` : null,
     line,
     ...items,
@@ -976,7 +988,7 @@ function billMsg(r) {
     r.disc ? `Subtotal: ${rs(r.total + r.disc)}` : null,
     r.disc ? `Discount: − ${rs(r.disc)}` : null,
     `💰 *Bill total: ${rs(r.total)}*`,
-    credit ? null : '✅ Paid in cash'
+    credit ? null : (r.method && r.method !== 'cash' ? `✅ Paid via ${payName(r.method)}` : '✅ Paid in cash')
   ];
   if (credit && r.due != null) out.push('', '📒 *Udhaar account*', `Previous balance: ${rs(r.prev)}`, `This bill: + ${rs(r.total)}`, `*Total due: ${rs(r.due)}*`);
   out.push(line, 'Quality parts, trusted service. Thank you! 🔧', C.SHOP_PHONE ? `📞 ${C.SHOP_PHONE}` : null, C.SHOP_ADDRESS ? `📍 ${C.SHOP_ADDRESS}` : null);
@@ -990,7 +1002,7 @@ function showReceipt(r, fresh) {
       <div class="c"><b>${esc(C.SHOP_NAME).toUpperCase()}</b><br>${esc(C.SHOP_SUB)}<br><small>${esc(C.SHOP_TAG)}</small>
       ${C.SHOP_ADDRESS ? `<small>${esc(C.SHOP_ADDRESS)}</small>` : ''}${C.SHOP_PHONE ? `<small>📞 ${esc(C.SHOP_PHONE)}</small>` : ''}</div>
       <hr>
-      Bill #${esc(r.id)} · ${credit ? 'UDHAAR' : 'CASH'}<br>${r.date.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}
+      Bill #${esc(r.id)} · ${credit ? 'UDHAAR' : 'PAID · ' + payName(r.method).toUpperCase()}<br>${r.date.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}
       ${r.seller ? `<br>Cashier: ${esc(r.seller)}` : ''}
       ${r.cust ? `<br>Customer: ${esc(r.cust)}` : ''}
       <table>${r.lines.map(l => `<tr><td>${esc(l.name)}<br><small>${trim3(l.entered_qty)} ${esc(l.entered_unit || '')}</small></td><td>${rs(l.amount)}</td></tr>`).join('')}</table>
@@ -1536,7 +1548,7 @@ function drawReport() {
   const retTotal = rets.reduce((t, r) => t + Number(r.total), 0);
   const retCost = rets.reduce((t, r) => t + (r.return_lines || []).reduce((a, x) => a + Number(x.cost), 0), 0);
   $('#repChips').innerHTML = `<span class="schip">${ok.length} bill${ok.length === 1 ? '' : 's'}</span>
-    <span class="schip green">Net total ${rs(total - retTotal)}</span><span class="schip blue">Cash ${rs(total - credit)}</span>
+    <span class="schip green">Net total ${rs(total - retTotal)}</span>${Object.keys(PAY_M).map(k => { const v = sum(ok.filter(s => s.payment !== 'credit' && (s.pay_method || 'cash') === k)); return k === 'cash' || v ? `<span class="schip blue">${PAY_M[k][0]} ${PAY_M[k][1]} ${rs(v)}</span>` : ''; }).join('')}
     <span class="schip amber">Udhaar ${rs(credit)}</span>${retTotal ? `<span class="schip">Returns −${rs(retTotal)}</span>` : ''}
     ${isOwner() ? `<span class="schip purple">Profit (est.) ${rs(total - cost - (retTotal - retCost))}</span>` : ''}`;
   const rb = $('#repReturns');
@@ -1553,7 +1565,7 @@ function drawReport() {
       <td class="nowrap">${multiDay ? fmtDate(s.created_at) + ' ' : ''}${fmtTime(s.created_at)} <span title="${s.device || ''}">${s.device === 'mobile' ? '📱' : '💻'}</span></td>
       <td class="hide-m">${esc(s.seller_name || '')}</td>
       <td class="hide-m">${esc(s.customer || 'Walk-in')}<small>${esc(s.summary || '')}</small></td>
-      <td><span class="pill ${s.payment === 'credit' ? 'amber' : ''}">${s.payment === 'credit' ? 'Udhaar' : 'Cash'}</span></td>
+      <td><span class="pill ${s.payment === 'credit' ? 'amber' : s.pay_method && s.pay_method !== 'cash' ? 'blue' : ''}">${s.payment === 'credit' ? 'Udhaar' : payName(s.pay_method)}</span></td>
       <td><b class="amt">${rs(s.total)}</b>${s.voided ? '<small class="red">Cancelled</small>' : ''}</td>
       <td class="nowrap">${isOwner() ? `<button class="btn small" data-view="${s.id}">View</button>` : ''}${isOwner() && !s.voided ? ` <button class="btn small danger" data-void="${s.id}">Cancel</button>` : ''}</td>
     </tr>`).join('') : '<tr><td colspan="7" class="empty">No sales in this period.</td></tr>';
@@ -1564,7 +1576,7 @@ async function viewBill(id) {
   if (error || !s) return toast(error ? errMsg(error) : 'Bill not found', 'bad');
   const cust = custById(s.customer_id);
   const r = { id, lines: data.map(l => ({ name: l.item_name, entered_qty: l.entered_qty ?? l.qty, entered_unit: l.entered_unit, amount: Number(l.amount) })),
-    disc: Number(s.discount), cust: s.customer || (cust && cust.name) || '', phone: cust && cust.phone, payment: s.payment, total: Number(s.total), date: new Date(s.created_at), seller: s.seller_name };
+    disc: Number(s.discount), cust: s.customer || (cust && cust.name) || '', phone: cust && cust.phone, payment: s.payment, method: s.pay_method, total: Number(s.total), date: new Date(s.created_at), seller: s.seller_name };
   // purana udhaar bill: us waqt ka baqaya (is bill se pehle ki saari entries)
   if (s.payment === 'credit' && s.customer_id && !s.voided) {
     try {
@@ -1662,16 +1674,19 @@ function receiveForm(c) {
     <p class="muted" style="margin-top:0">${esc(c.name)} · outstanding <b class="purple">${rs(bal)}</b></p>
     <form id="recvForm">
       <label>Amount received (Rs)<input name="amount" type="number" min="1" step="any" required inputmode="numeric" value="${bal > 0 ? bal : ''}"></label>
-      <label>Note<input name="note" placeholder="optional, e.g. JazzCash"></label>
+      <small class="lbl">Received by</small>${methodSeg('rcPm', 'cash')}
+      <label>Note<input name="note" placeholder="optional"></label>
       <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">✔ Save payment</button></div>
     </form>`);
   const f = $('#recvForm', m);
+  let rcM = 'cash';
+  $('#rcPm', m).onclick = e => { const b = e.target.closest('[data-pm]'); if (!b) return; rcM = b.dataset.pm; $('#rcPm', m).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); };
   f.onsubmit = async e => {
     e.preventDefault();
     const amount = Number(f.amount.value);
     if (!(amount > 0)) return toast('Enter an amount', 'bad');
     const btn = f.querySelector('.btn.primary'); btn.disabled = true;
-    const { error } = await sb.from('khata_payments').insert({ customer_id: c.id, amount, note: f.note.value.trim() || null });
+    const { error } = await sb.from('khata_payments').insert({ customer_id: c.id, amount, pay_method: rcM, note: f.note.value.trim() || null });
     btn.disabled = false;
     if (error) return toast('Not saved: ' + errMsg(error), 'bad');
     closeModal(); toast(`${rs(amount)} received from ${c.name}`);
@@ -1805,7 +1820,7 @@ function reminderMsg(c, balance, last) {
     'This is a friendly reminder of your pending balance:',
     '',
     `💰 *Outstanding: ${rs(balance)}*`,
-    last ? `📅 Last entry: ${fmtDate(last)}` : '',
+    last ? `🗓️ Last entry: ${fmtDate(last)}` : '',
     '',
     'Kindly clear it at your earliest convenience.',
     'Thank you for your business! 🙏',
@@ -1820,7 +1835,7 @@ function ledger(c) {
   const entries = [
     ...b.sales.map(s => ({ at: s.created_at, text: `Sale #${s.id}`, sub: s.summary || '', amt: Number(s.total) })),
     ...(b.olds || []).map(o => ({ at: o.created_at, text: 'Old udhaar', sub: o.note || '', amt: Number(o.amount), oldId: o.id })),
-    ...b.pays.map(p => ({ at: p.created_at, text: 'Payment received', sub: p.note || '', amt: -Number(p.amount) })),
+    ...b.pays.map(p => ({ at: p.created_at, text: `Payment received${p.pay_method && p.pay_method !== 'cash' ? ' · ' + payName(p.pay_method) : ''}`, sub: p.note || '', amt: -Number(p.amount) })),
     ...(b.rets || []).map(r => ({ at: r.created_at, text: `Items returned${r.seller_name ? ' (by ' + r.seller_name + ')' : ''}`, sub: r.summary || '', amt: -Number(r.total) }))
   ].sort((x, y) => (x.at < y.at ? -1 : 1));
   let run = 0;
