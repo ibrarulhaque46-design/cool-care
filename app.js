@@ -1563,8 +1563,19 @@ async function viewBill(id) {
   const { data, error } = await sb.from('sale_lines').select('item_name, entered_qty, entered_unit, qty, amount').eq('sale_id', id).order('id');
   if (error || !s) return toast(error ? errMsg(error) : 'Bill not found', 'bad');
   const cust = custById(s.customer_id);
-  showReceipt({ id, lines: data.map(l => ({ name: l.item_name, entered_qty: l.entered_qty ?? l.qty, entered_unit: l.entered_unit, amount: Number(l.amount) })),
-    disc: Number(s.discount), cust: s.customer, phone: cust && cust.phone, payment: s.payment, total: Number(s.total), date: new Date(s.created_at), seller: s.seller_name });
+  const r = { id, lines: data.map(l => ({ name: l.item_name, entered_qty: l.entered_qty ?? l.qty, entered_unit: l.entered_unit, amount: Number(l.amount) })),
+    disc: Number(s.discount), cust: s.customer || (cust && cust.name) || '', phone: cust && cust.phone, payment: s.payment, total: Number(s.total), date: new Date(s.created_at), seller: s.seller_name };
+  // purana udhaar bill: us waqt ka baqaya (is bill se pehle ki saari entries)
+  if (s.payment === 'credit' && s.customer_id && !s.voided) {
+    try {
+      const st = await custStatement(s.customer_id), t0 = new Date(s.created_at).getTime();
+      const before = st.entries.filter(x => !(x.type === 'sale' && Number(x.ref) === id) &&
+        (new Date(x.at).getTime() < t0 || (x.type === 'sale' && Number(x.ref) < id && new Date(x.at).getTime() === t0)));
+      r.prev = Math.round(before.reduce((t, x) => t + Number(x.amount), 0) * 100) / 100;
+      r.due = Math.round((r.prev + r.total) * 100) / 100;
+    } catch (_) {}
+  }
+  showReceipt(r);
   // owner bill se seedha maal wapis le sakta hai (cash bhi)
   const acts = $('#modal .modal-actions');
   if (isOwner() && !s.voided && acts) {
