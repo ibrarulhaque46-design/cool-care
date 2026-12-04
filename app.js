@@ -24,6 +24,7 @@ const itemById = id => S.items.find(i => i.id === id);
 const isLow = i => Number(i.stock) <= Number(i.min_stock);
 const deviceType = () => /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobile' : 'laptop';
 const errMsg = e => (e && (e.message || e.error_description)) || 'Something went wrong';
+const isNetworkError = e => /failed to fetch|networkerror|network request failed|load failed/i.test(errMsg(e));
 
 // paisa kaise mila
 const PAY_M = { cash: ['💵', 'Cash'], jazzcash: ['📱', 'JazzCash'], easypaisa: ['📱', 'EasyPaisa'], bank: ['🏦', 'Bank'] };
@@ -230,7 +231,7 @@ function showLogin() {
     const { data, error } = await sb.auth.signInWithPassword({ email, password: f.get('password') });
     if (error) {
       btn.disabled = false; txt.textContent = 'Login';
-      return toast(/invalid/i.test(error.message) ? 'Wrong email or password' : errMsg(error), 'bad');
+      return toast(/invalid/i.test(error.message) ? 'Wrong email or password' : isNetworkError(error) ? 'No internet or mobile data cannot reach the server. Try Wi-Fi, APN reset, or airplane mode.' : errMsg(error), 'bad');
     }
     // Owner tab se sirf owner, Cashier tab se sirf staff
     const { data: prof } = await sb.from('profiles').select('role').eq('id', data.user.id).maybeSingle();
@@ -259,6 +260,15 @@ async function afterLogin(user) {
   S.user = user;
   const { data, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
   if (error || !data) {
+    if (error && isNetworkError(error)) {
+      app.innerHTML = `<div class="login-wrap"><div class="card login"><div class="logo big">📶</div>
+      <h1>Server se connection nahi hua</h1><p class="muted">Wi-Fi theek hai to Jazz mobile data par APN/VPN/DNS issue ho sakta hai.</p>
+      <p class="muted"><small>${esc(errMsg(error))}</small></p>
+      <button class="btn big" id="re">Dubara try karein</button><button class="btn big" id="lo">Logout</button></div></div>`;
+      $('#re').onclick = () => afterLogin(user);
+      $('#lo').onclick = () => sb.auth.signOut();
+      return;
+    }
     app.innerHTML = `<div class="login-wrap"><div class="card login"><div class="logo big">⚠</div>
       <h1>Database not ready</h1><p class="muted"><b>database.sql</b> has not been run in Supabase yet, or this user has no profile.</p>
       <p class="muted"><small>${esc(error ? errMsg(error) : 'Profile not found')}</small></p>
@@ -287,7 +297,7 @@ async function afterLogin(user) {
 
 async function loadItems() {
   const { data, error } = await sb.from('items').select('*').eq('active', true).order('name');
-  if (error) { toast('Could not load stock: ' + errMsg(error), 'bad'); return; }
+  if (error) { toast(isNetworkError(error) ? 'Server connection failed. Check mobile data/APN and try again.' : 'Could not load stock: ' + errMsg(error), 'bad'); return; }
   S.items = data.map(i => ({ ...i, stock: Number(i.stock), min_stock: Number(i.min_stock), sale_price: Number(i.sale_price),
     pack_size: i.pack_size == null ? null : Number(i.pack_size), pack_price: i.pack_price == null ? null : Number(i.pack_price) }));
   S.costs = {};
