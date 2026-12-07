@@ -1903,7 +1903,7 @@ function ledger(c) {
   entries.forEach(x => { run += x.amt; x.bal = run; });
   const m = openModal(`
     <div class="row-between"><div><h2 style="margin:0">${esc(c.name)}</h2><small>${esc([c.phone, c.area].filter(Boolean).join(' · '))}</small></div>
-      <button class="btn small" id="ledEdit">Edit</button></div>
+      ${isOwner() ? '<button class="btn small" id="ledEdit">Edit</button>' : ''}</div>
     <div class="scard b-purple" style="cursor:default;margin:10px 0"><small>Outstanding balance</small><b class="purple">${rs(b.balance)}</b>
       <em>${c.credit_limit > 0 ? 'Credit limit ' + rs(c.credit_limit) : 'No credit limit'}</em></div>
     ${entries.length ? `<div class="tbl-wrap" style="max-height:45vh;overflow:auto"><table class="tbl"><thead><tr><th>Date</th><th>Detail</th><th>Amount</th><th>Balance</th></tr></thead><tbody>
@@ -1916,7 +1916,7 @@ function ledger(c) {
       ${b.balance > 0 ? '<button class="btn green" id="ledRecv">Receive</button>' : ''}
       <button class="btn primary" data-close>Close</button>
     </div>`);
-  $('#ledEdit', m).onclick = () => customerForm(c, () => reloadKhata());
+  if ($('#ledEdit', m)) $('#ledEdit', m).onclick = () => customerForm(c, () => reloadKhata());
   $('#ledOld', m).onclick = () => oldUdhaarForm(c);
   m.querySelectorAll('[data-delold]').forEach(bt => bt.onclick = async () => {
     if (!confirm('Delete this old udhaar entry?')) return;
