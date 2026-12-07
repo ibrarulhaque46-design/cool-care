@@ -1919,8 +1919,8 @@ async function editCreditSale(c, saleId) {
     </tr>`;
   });
   const m = openModal(`
-    <h2>Edit Udhaar Sale #${saleId}</h2>
-    <p class="muted">Product, quantity aur amount badal sakte hain. Quantity/product change par stock automatically update hoga.</p>
+    <h2>Edit Credit Sale #${saleId}</h2>
+    <p class="muted">Edit the product, quantity, and amount. Stock will be adjusted automatically when the product or quantity changes.</p>
     <div class="tbl-wrap" style="max-height:50vh;overflow:auto"><table class="tbl imp">
       <thead><tr><th>Product</th><th>Qty</th><th>Unit</th><th>Amount (Rs)</th></tr></thead>
       <tbody>${rows.join('')}</tbody></table></div>
@@ -1966,7 +1966,7 @@ async function editCreditSale(c, saleId) {
       return toast('Sale not changed: ' + errMsg(saveError), 'bad');
     }
     closeModal();
-    toast(`Udhaar sale #${saleId} updated; stock adjusted`);
+    toast(`Credit sale #${saleId} updated; stock adjusted`);
     await reloadKhata();
     ledger(c);
   };
