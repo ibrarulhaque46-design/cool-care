@@ -789,6 +789,10 @@ declare r text := coalesce(public.my_role(), '');
 begin
   if r not in ('owner','staff') then raise exception 'Not allowed'; end if;
   if p_customer is null and p_sale is null then raise exception 'Choose a customer or a bill'; end if;
+  if r = 'staff' and not public.cashier_can_edit_credit_sales()
+     and (p_customer is not null or exists (select 1 from public.sales where id = p_sale and payment = 'credit')) then
+    raise exception 'The owner has disabled credit-sale returns';
+  end if;
   if r = 'staff' and p_customer is null and not exists (select 1 from public.sales where id = p_sale and created_by = auth.uid()) then
     raise exception 'You can only open your own bills';
   end if;
@@ -830,6 +834,9 @@ begin
       where sl.id = (x->>'line_id')::bigint
       for update of sl;
     if not found or l.voided then raise exception 'Sale item not found'; end if;
+    if r = 'staff' and l.pay = 'credit' and not public.cashier_can_edit_credit_sales() then
+      raise exception 'The owner has disabled credit-sale returns';
+    end if;
     if r = 'staff' and l.pay <> 'credit' and l.by_user is distinct from auth.uid() then raise exception 'You can only return cash sales you made'; end if;
     if v_first then v_cust := l.cust; v_pay := l.pay; v_first := false;
     elsif v_cust is distinct from l.cust or v_pay <> l.pay then

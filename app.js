@@ -282,9 +282,7 @@ async function afterLogin(user) {
   if (data.role === 'staff') {
     const r = await sb.rpc('owner_photo');
     if (!r.error && typeof r.data === 'string' && /^data:image\//.test(r.data)) S.ownerPhoto = r.data;
-    const permission = await sb.rpc('cashier_can_edit_credit_sales');
-    if (!permission.error) S.cashierCanEditCredit = permission.data === true;
-    else toast('Could not check credit-sale edit permission. Editing remains disabled.', 'bad');
+    await refreshCashierCreditPermission();
   }
   if (data.role === 'owner' || data.role === 'staff') store.set('cc_role', data.role === 'owner' ? 'owner' : 'cashier');
   if (data.role === 'pending') {
@@ -842,6 +840,13 @@ function renderCustBox() {
     <div id="custRes" class="results"></div>
     <small class="hint">${ex.payment === 'credit' ? '<span class="red">An udhaar sale needs a customer.</span>' : 'Walk-in customer. Pick a customer only if you want it on their record.'}</small>`;
 }
+async function refreshCashierCreditPermission() {
+  if (isOwner()) return true;
+  const { data, error } = await sb.rpc('cashier_can_edit_credit_sales');
+  S.cashierCanEditCredit = !error && data === true;
+  if (error) toast('Could not check cashier permission. Credit-sale editing and returns remain disabled.', 'bad');
+  return S.cashierCanEditCredit;
+}
 function renderCustResults(t) {
   const box = $('#custRes');
   if (!box) return;
@@ -862,12 +867,15 @@ async function custStatement(id) {
 async function loadCustAcct(c) {
   const box = $('#custAcct');
   try {
-    const st = await custStatement(c.id);
+    const [st, canEditCredit] = await Promise.all([
+      custStatement(c.id),
+      isOwner() ? Promise.resolve(true) : refreshCashierCreditPermission()
+    ]);
     if (!box || box !== $('#custAcct')) return;
     box.innerHTML = `<div class="acct-bal"><small>Previous udhaar</small><b class="${st.balance > 0 ? 'purple' : ''}">${rs(st.balance)}</b></div>
-      <div class="acct-btns"><button class="btn small" id="custStmt">📄 Statement</button><button class="btn small" id="custReturn">↩ Return items</button></div>`;
+      <div class="acct-btns"><button class="btn small" id="custStmt">📄 Statement</button>${canEditCredit ? '<button class="btn small" id="custReturn">↩ Return items</button>' : ''}</div>`;
     $('#custStmt').onclick = () => statementModal(c, st);
-    $('#custReturn').onclick = () => returnModal({ customer: c });
+    if ($('#custReturn')) $('#custReturn').onclick = () => returnModal({ customer: c });
   } catch (e) { if (box) box.innerHTML = `<small class="red">${esc(errMsg(e))}</small>`; }
 }
 function statementText(c, st) {
@@ -891,6 +899,9 @@ function statementModal(c, st) {
 }
 // opts: { customer } ya { sale } (bill # se, sirf owner)
 async function returnModal(opts) {
+  if (!isOwner() && (opts.customer || opts.payment === 'credit') && !await refreshCashierCreditPermission()) {
+    return toast('The owner has disabled credit-sale editing and returns for cashiers.', 'bad');
+  }
   const params = opts.customer ? { p_customer: opts.customer.id } : { p_sale: opts.sale };
   const { data, error } = await sb.rpc('returnable_lines', params);
   if (error) return toast(errMsg(error), 'bad');
@@ -1605,12 +1616,13 @@ async function viewBill(id, s0) {
     } catch (_) {}
   }
   showReceipt(r);
+  const canReturn = isOwner() || s.payment !== 'credit' || await refreshCashierCreditPermission();
   // owner bill se seedha maal wapis le sakta hai (cash bhi)
   const acts = $('#modal .modal-actions');
-  if ((isOwner() || S.view === 'mysales') && !s.voided && acts) {
+  if ((isOwner() || S.view === 'mysales') && canReturn && !s.voided && acts) {
     const b = document.createElement('button');
     b.className = 'btn'; b.textContent = '↩ Return';
-    b.onclick = () => returnModal({ sale: id });
+    b.onclick = () => returnModal({ sale: id, payment: s.payment });
     acts.insertBefore(b, acts.lastElementChild);
   }
 }
@@ -1632,7 +1644,10 @@ function viewMySales(v) {
   </section>`;
   v.onclick = e => {
     const d = e.target.closest('[data-days]'); if (d) { S.my.days = +d.dataset.days; return viewMySales(v); }
-    const r = e.target.closest('[data-myret]'); if (r) return returnModal({ sale: +r.dataset.myret });
+    const r = e.target.closest('[data-myret]'); if (r) {
+      const sale = (S.myData || []).find(x => x.id === +r.dataset.myret);
+      return returnModal({ sale: +r.dataset.myret, payment: sale && sale.payment });
+    }
     const b = e.target.closest('[data-myview]'); if (b) { const s = (S.myData || []).find(x => x.id === +b.dataset.myview); return viewBill(s.id, s); }
 
   };
@@ -1640,6 +1655,7 @@ function viewMySales(v) {
   loadMySales();
 }
 async function loadMySales() {
+  await refreshCashierCreditPermission();
   const from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - (S.my.days - 1));
   const { data, error } = await fetchAll(() => sb.from('sales')
     .select('id, created_at, total, discount, voided, customer, customer_id, summary, payment, pay_method, seller_name')
@@ -1659,7 +1675,7 @@ function drawMySales() {
     <td class="hide-m">${esc(s.customer || 'Walk-in')}<small>${esc(s.summary || '')}</small></td>
     <td><span class="pill ${s.payment === 'credit' ? 'amber' : s.pay_method && s.pay_method !== 'cash' ? 'blue' : ''}">${s.payment === 'credit' ? 'Udhaar' : payName(s.pay_method)}</span></td>
     <td class="nowrap"><b class="amt">${rs(s.total)}</b>${s.voided ? '<small class="red">Cancelled</small>' : ''}</td>
-    <td class="nowrap my-acts">${s.voided ? '' : `<button class="btn small" data-myret="${s.id}" title="Return items">↩</button>`}</td>
+    <td class="nowrap my-acts">${s.voided || (s.payment === 'credit' && !isOwner() && !S.cashierCanEditCredit) ? '' : `<button class="btn small" data-myret="${s.id}" title="Return items">↩</button>`}</td>
   </tr>`).join('') : `<tr><td colspan="5" class="empty">No bills ${S.my.days === 1 ? 'today' : 'in this period'}.</td></tr>`;
 }
 
@@ -2090,7 +2106,7 @@ function viewMenu(v) {
     <button class="btn primary" id="dlBackup">📥 Download Backup (Excel)</button>
   </section>` : ''}
   ${isOwner() ? `<section class="card fx-card">
-    <label class="fx-row"><div><b>Allow cashiers to edit credit sales</b><small>Cashiers can edit products, quantities, and amounts on credit-sale entries.</small></div>
+    <label class="fx-row"><div><b>Allow cashiers to edit credit sales and return items</b><small>Cashiers can edit credit-sale items and return items from credit sales.</small></div>
       <input type="checkbox" class="switch" id="cashierCreditEdit" ${p.cashier_can_edit_credit_sales ? 'checked' : ''}></label>
   </section>` : ''}
   <section class="card fx-card">
