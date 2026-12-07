@@ -10,8 +10,10 @@ create table if not exists public.profiles (
   email       text,
   full_name   text,
   role        text not null default 'pending' check (role in ('owner','staff','pending')),
+  cashier_can_edit_credit_sales boolean not null default false,
   created_at  timestamptz not null default now()
 );
+alter table public.profiles add column if not exists cashier_can_edit_credit_sales boolean not null default false;
 
 create table if not exists public.items (
   id          bigint generated always as identity primary key,
@@ -355,6 +357,30 @@ begin
 end $$;
 
 -- ---------- Owner edits one existing credit sale; stock is adjusted atomically ----------
+create or replace function public.cashier_can_edit_credit_sales() returns boolean
+language sql stable security definer set search_path = public as $$
+  select case
+    when public.my_role() = 'owner' then true
+    when public.my_role() = 'staff' then coalesce((
+      select cashier_can_edit_credit_sales from public.profiles where role = 'owner' order by created_at limit 1
+    ), false)
+    else false
+  end
+$$;
+
+create or replace function public.get_editable_credit_sale_lines(p_sale bigint)
+returns table (id bigint, item_id bigint, item_name text, qty numeric, entered_qty numeric, entered_unit text, amount numeric)
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.cashier_can_edit_credit_sales() then raise exception 'You are not allowed to edit credit sales'; end if;
+  if not exists (select 1 from public.sales where id = p_sale and not voided and payment = 'credit' and customer_id is not null) then
+    raise exception 'Credit sale not found or cannot be edited';
+  end if;
+  return query
+    select l.id, l.item_id, l.item_name, l.qty, l.entered_qty, l.entered_unit, l.amount
+      from public.sale_lines l where l.sale_id = p_sale order by l.id;
+end $$;
+
 create or replace function public.edit_credit_sale(p_sale bigint, p_lines jsonb) returns numeric
 language plpgsql security definer set search_path = public as $$
 declare
@@ -364,8 +390,8 @@ declare
   v_current_balance numeric := 0; v_new_balance numeric := 0; v_new_total numeric := 0;
   v_first boolean := true;
 begin
-  if public.my_role() is distinct from 'owner' then
-    raise exception 'Only the owner can edit a credit sale';
+  if not public.cashier_can_edit_credit_sales() then
+    raise exception 'You are not allowed to edit credit sales';
   end if;
   if p_lines is null or jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) = 0 then
     raise exception 'Sale must include its existing items';
@@ -649,11 +675,15 @@ revoke execute on function public.adjust_stock(bigint, numeric, text)        fro
 grant  execute on function public.adjust_stock(bigint, numeric, text)        to authenticated;
 revoke execute on function public.my_role()                                   from public, anon;
 revoke execute on function public.create_sale(jsonb, text, numeric, text, text, bigint) from public, anon;
+revoke execute on function public.cashier_can_edit_credit_sales()             from public, anon;
+revoke execute on function public.get_editable_credit_sale_lines(bigint)      from public, anon;
 revoke execute on function public.edit_credit_sale(bigint, jsonb)           from public, anon;
 revoke execute on function public.void_sale(bigint)                           from public, anon;
 revoke execute on function public.add_purchase(bigint, numeric, numeric, text, text) from public, anon;
 grant  execute on function public.my_role()                                   to authenticated;
 grant  execute on function public.create_sale(jsonb, text, numeric, text, text, bigint) to authenticated;
+grant  execute on function public.cashier_can_edit_credit_sales()             to authenticated;
+grant  execute on function public.get_editable_credit_sale_lines(bigint)      to authenticated;
 grant  execute on function public.edit_credit_sale(bigint, jsonb)           to authenticated;
 grant  execute on function public.void_sale(bigint)                           to authenticated;
 grant  execute on function public.add_purchase(bigint, numeric, numeric, text, text) to authenticated;

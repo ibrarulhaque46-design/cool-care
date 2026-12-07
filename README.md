@@ -22,7 +22,7 @@ AC aur fridge spare parts ki shop ke liye stock aur sale app. Laptop aur mobile 
 ## Database update
 Is repository ki purani migrations local folder mein poori nahi hain. Is liye agar `db push --linked` remote migration versions mismatch kahe, `migration repair` ya `db pull` khud se na chalayein. Nayi migration file ko Supabase **SQL Editor** mein khol kar poora paste karein aur **Run** dabayein:
 
-For example, the owner-only credit-sale editing update is in `supabase/migrations/20261207214000_edit_credit_sale.sql`. It changes one database function and does not add tables or delete existing shop records.
+For example, cashier credit-sale permission is in `supabase/migrations/20261207231500_cashier_credit_sale_permission.sql`. It adds one default-OFF setting to the existing owner profile and updates database functions; it does not add tables or delete existing shop records.
 
 ## Qadam 2: Apna Owner account banana
 1. Supabase mein **Authentication** → **Users** par jayein.

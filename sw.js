@@ -1,7 +1,7 @@
 ﻿// App ki files phone mein save rakhta hai taake app foran khule.
 // Data (stock, sale) hamesha internet se naya aata hai.
 // Naya version: sw.js badalte hi naya cache banta hai aur page khud ek dafa reload hota hai.
-const CACHE = 'cool-care-v28';
+const CACHE = 'cool-care-v29';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.json', 'icons/icon.svg', 'icons/icon-192.png', 'img/shop.svg', 'img/logo.svg'];
 
 self.addEventListener('install', e => {

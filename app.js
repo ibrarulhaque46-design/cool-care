@@ -6,7 +6,7 @@ const app = document.getElementById('app');
 let sb = null;
 
 const S = {
-  user: null, profile: null,
+  user: null, profile: null, cashierCanEditCredit: false,
   items: [], costs: {},
   cart: [], view: 'home',
   report: { from: null, to: null, chip: 'today' },
@@ -147,7 +147,7 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 function showLogin() {
-  S.user = null; S.profile = null; S.cart = [];
+  S.user = null; S.profile = null; S.cashierCanEditCredit = false; S.cart = [];
   closeModal();
   const savedEmail = store.get('cc_email') || '';
   // is device par pichli dafa kis role ne login kiya tha (sirf dikhawa; asal ijazat database se)
@@ -277,10 +277,14 @@ async function afterLogin(user) {
     return;
   }
   S.profile = data;
+  S.cashierCanEditCredit = false;
   S.ownerPhoto = null;
   if (data.role === 'staff') {
     const r = await sb.rpc('owner_photo');
     if (!r.error && typeof r.data === 'string' && /^data:image\//.test(r.data)) S.ownerPhoto = r.data;
+    const permission = await sb.rpc('cashier_can_edit_credit_sales');
+    if (!permission.error) S.cashierCanEditCredit = permission.data === true;
+    else toast('Could not check credit-sale edit permission. Editing remains disabled.', 'bad');
   }
   if (data.role === 'owner' || data.role === 'staff') store.set('cc_role', data.role === 'owner' ? 'owner' : 'cashier');
   if (data.role === 'pending') {
@@ -1891,10 +1895,8 @@ function reminderMsg(c, balance, last) {
   ].filter((x, i, a) => x !== '' || (a[i - 1] !== '' && a[i - 1] !== undefined)).join('\n');
 }
 async function editCreditSale(c, saleId) {
-  if (!isOwner()) return;
-  const { data, error } = await sb.from('sale_lines')
-    .select('id,item_id,item_name,qty,entered_qty,entered_unit,amount')
-    .eq('sale_id', saleId).order('id');
+  if (!isOwner() && !S.cashierCanEditCredit) return;
+  const { data, error } = await sb.rpc('get_editable_credit_sale_lines', { p_sale: saleId });
   if (error) return toast('Could not load sale items: ' + errMsg(error), 'bad');
   if (!data || !data.length) return toast('No sale items found to edit', 'bad');
 
@@ -1971,8 +1973,13 @@ async function editCreditSale(c, saleId) {
     ledger(c);
   };
 }
-function ledger(c) {
+async function ledger(c) {
   if (!c) return;
+  if (S.profile && S.profile.role === 'staff') {
+    const permission = await sb.rpc('cashier_can_edit_credit_sales');
+    S.cashierCanEditCredit = !permission.error && permission.data === true;
+    if (permission.error) toast('Could not check credit-sale edit permission. Editing remains disabled.', 'bad');
+  }
   const b = balOf(c.id);
   const entries = [
     ...b.sales.map(s => ({ at: s.created_at, text: `Sale #${s.id}`, sub: s.summary || '', amt: Number(s.total), saleId: s.id })),
@@ -1988,7 +1995,7 @@ function ledger(c) {
     <div class="scard b-purple" style="cursor:default;margin:10px 0"><small>Outstanding balance</small><b class="purple">${rs(b.balance)}</b>
       <em>${c.credit_limit > 0 ? 'Credit limit ' + rs(c.credit_limit) : 'No credit limit'}</em></div>
     ${entries.length ? `<div class="tbl-wrap" style="max-height:45vh;overflow:auto"><table class="tbl"><thead><tr><th>Date</th><th>Detail</th><th>Amount</th><th>Balance</th></tr></thead><tbody>
-      ${entries.slice().reverse().map(x => `<tr><td><small class="nowrap">${fmtDate(x.at)}</small></td><td><span class="led-t">${esc(x.text)}${x.oldId ? `<button class="led-del" data-delold="${x.oldId}" title="Delete this entry">✕</button>` : ''}${isOwner() && x.saleId ? `<button class="btn small" data-editsale="${x.saleId}" title="Edit this credit sale">Edit</button>` : ''}</span>${x.oldId && x.sub ? `<small class="led-items">${x.sub.split(/, | · /).map(s => esc(s)).join('<br>')}</small>` : `<small>${esc(x.sub)}</small>`}</td>
+      ${entries.slice().reverse().map(x => `<tr><td><small class="nowrap">${fmtDate(x.at)}</small></td><td><span class="led-t">${esc(x.text)}${x.oldId ? `<button class="led-del" data-delold="${x.oldId}" title="Delete this entry">✕</button>` : ''}${(isOwner() || S.cashierCanEditCredit) && x.saleId ? `<button class="btn small" data-editsale="${x.saleId}" title="Edit this credit sale">Edit</button>` : ''}</span>${x.oldId && x.sub ? `<small class="led-items">${x.sub.split(/, | · /).map(s => esc(s)).join('<br>')}</small>` : `<small>${esc(x.sub)}</small>`}</td>
         <td class="nowrap ${x.amt < 0 ? 'green' : ''}">${x.amt < 0 ? '− ' + rs(-x.amt) : '+ ' + rs(x.amt)}</td><td class="nowrap">${rs(x.bal)}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="empty">No udhaar history yet.</p>'}
     <div class="modal-actions">
@@ -2082,6 +2089,10 @@ function viewMenu(v) {
       <small id="lastBackup">${backupAgeText()}</small></div>
     <button class="btn primary" id="dlBackup">📥 Download Backup (Excel)</button>
   </section>` : ''}
+  ${isOwner() ? `<section class="card fx-card">
+    <label class="fx-row"><div><b>Allow cashiers to edit credit sales</b><small>Cashiers can edit products, quantities, and amounts on credit-sale entries.</small></div>
+      <input type="checkbox" class="switch" id="cashierCreditEdit" ${p.cashier_can_edit_credit_sales ? 'checked' : ''}></label>
+  </section>` : ''}
   <section class="card fx-card">
     <label class="fx-row"><div><b>🔊 Sounds</b><small>Add item, sale complete, error</small></div>
       <input type="checkbox" class="switch" id="fxSound" ${FX.sound ? 'checked' : ''}></label>
@@ -2109,6 +2120,18 @@ function viewMenu(v) {
     }
     if (e.target.id === 'fxSound') { store.set('cc_sound', e.target.checked ? 'on' : 'off'); sfx('tik'); }
     if (e.target.id === 'fxAnim') { store.set('cc_anim', e.target.checked ? 'on' : 'off'); applyAnimSetting(); }
+    if (e.target.id === 'cashierCreditEdit') {
+      const input = e.target, enabled = input.checked;
+      input.disabled = true;
+      const { error } = await sb.from('profiles').update({ cashier_can_edit_credit_sales: enabled }).eq('id', p.id);
+      if (error) {
+        input.checked = !enabled; input.disabled = false;
+        return toast('Setting not saved: ' + errMsg(error), 'bad');
+      }
+      S.profile.cashier_can_edit_credit_sales = enabled;
+      showApp(); go('menu');
+      toast(enabled ? 'Cashier credit-sale editing enabled' : 'Cashier credit-sale editing disabled');
+    }
   };
   v.onclick = async e => {
     const g = e.target.closest('[data-go]');
