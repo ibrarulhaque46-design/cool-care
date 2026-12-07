@@ -17,7 +17,17 @@ AC aur fridge spare parts ki shop ke liye stock aur sale app. Laptop aur mobile 
 2. Left side par **SQL Editor** par click karein.
 3. **New query** dabayein.
 4. `cool-care` folder ki `database.sql` file kholein, sab kuch copy karein (Ctrl+A, phir Ctrl+C) aur wahan paste karein.
-5. **Run** dabayein. Neeche "Success" aana chahiye. App ke database updates ke baad isi file ko dobara run karein; yeh existing sales, stock ya customers delete nahi karti.
+5. **Run** dabayein. Neeche "Success" aana chahiye. Yeh setup script existing sales, stock ya customers delete nahi karti.
+
+## Database update (Supabase CLI)
+Nayi database migration ke liye `cool-care` folder mein terminal khol kar project ko ek dafa link karein:
+
+```powershell
+npx.cmd supabase@2.20.12 link --project-ref aaoftuvsxnutsqalfuxe
+npx.cmd supabase@2.20.12 db push --linked
+```
+
+CLI database password maange to use terminal mein enter karein; password chat ya source files mein share na karein. Migration push karne se pehle files aur project ref check karein, phir prompt par `Y` dein. Is credit-limit migration mein existing shop records delete ya modify nahi hote.
 
 ## Qadam 2: Apna Owner account banana
 1. Supabase mein **Authentication** → **Users** par jayein.
