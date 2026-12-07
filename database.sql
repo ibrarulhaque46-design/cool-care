@@ -282,6 +282,7 @@ language plpgsql security definer set search_path = public as $$
 declare
   v_sale bigint; v_line jsonb; v_item public.items%rowtype;
   v_qty numeric; v_amt numeric; v_cost numeric; v_total numeric := 0; v_summary text := ''; v_name text;
+  v_credit_limit numeric := 0; v_balance numeric := 0;
   v_cust text := nullif(trim(p_customer), '');
 begin
   if coalesce(public.my_role(), '') not in ('owner','staff') then
@@ -297,7 +298,12 @@ begin
     raise exception 'Select a customer for an udhaar (credit) sale';
   end if;
   if p_customer_id is not null then
-    select name into v_cust from public.customers where id = p_customer_id and active;
+    if p_payment = 'credit' then
+      select name, credit_limit into v_cust, v_credit_limit
+        from public.customers where id = p_customer_id and active for update;
+    else
+      select name into v_cust from public.customers where id = p_customer_id and active;
+    end if;
     if not found then raise exception 'Customer not found'; end if;
   end if;
 
@@ -333,6 +339,18 @@ begin
   end loop;
 
   update public.sales set total = v_total - coalesce(p_discount, 0), summary = v_summary where id = v_sale;
+  if p_payment = 'credit' and v_credit_limit > 0 then
+    select
+        coalesce((select sum(total) from public.sales where customer_id = p_customer_id and payment = 'credit' and not voided), 0)
+      + coalesce((select sum(amount) from public.khata_old where customer_id = p_customer_id), 0)
+      - coalesce((select sum(amount) from public.khata_payments where customer_id = p_customer_id), 0)
+      - coalesce((select sum(total) from public.sale_returns where customer_id = p_customer_id and payment = 'credit'), 0)
+      into v_balance;
+    if v_balance > v_credit_limit then
+      raise exception 'Credit limit exceeded: limit Rs %, balance after this sale Rs %',
+        trim_scale(v_credit_limit)::text, trim_scale(v_balance)::text;
+    end if;
+  end if;
   return v_sale;
 end $$;
 

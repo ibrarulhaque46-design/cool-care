@@ -5,7 +5,7 @@ AC aur fridge spare parts ki shop ke liye stock aur sale app. Laptop aur mobile 
 ## Files
 | File | Kaam |
 |---|---|
-| `database.sql` | Supabase mein database banane ke liye (sirf ek dafa chalani hai) |
+| `database.sql` | Supabase mein database banane aur updates apply karne ke liye |
 | `index.html`, `app.js`, `style.css` | App |
 | `config.js` | Shop ka naam, phone, address aur Supabase ka URL |
 | `manifest.json`, `sw.js`, `icons/` | Mobile par install karne ke liye |
@@ -16,8 +16,8 @@ AC aur fridge spare parts ki shop ke liye stock aur sale app. Laptop aur mobile 
 1. supabase.com par apna **Cool Care** project kholein.
 2. Left side par **SQL Editor** par click karein.
 3. **New query** dabayein.
-4. `database.sql` file kholein, sab kuch copy karein (Ctrl+A, phir Ctrl+C) aur wahan paste karein.
-5. **Run** dabayein. Neeche "Success" aana chahiye.
+4. `cool-care` folder ki `database.sql` file kholein, sab kuch copy karein (Ctrl+A, phir Ctrl+C) aur wahan paste karein.
+5. **Run** dabayein. Neeche "Success" aana chahiye. App ke database updates ke baad isi file ko dobara run karein; yeh existing sales, stock ya customers delete nahi karti.
 
 ## Qadam 2: Apna Owner account banana
 1. Supabase mein **Authentication** → **Users** par jayein.
