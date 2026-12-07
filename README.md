@@ -19,15 +19,10 @@ AC aur fridge spare parts ki shop ke liye stock aur sale app. Laptop aur mobile 
 4. `cool-care` folder ki `database.sql` file kholein, sab kuch copy karein (Ctrl+A, phir Ctrl+C) aur wahan paste karein.
 5. **Run** dabayein. Neeche "Success" aana chahiye. Yeh setup script existing sales, stock ya customers delete nahi karti.
 
-## Database update (Supabase CLI)
-Nayi database migration ke liye `cool-care` folder mein terminal khol kar project ko ek dafa link karein:
+## Database update
+Is repository ki purani migrations local folder mein poori nahi hain. Is liye agar `db push --linked` remote migration versions mismatch kahe, `migration repair` ya `db pull` khud se na chalayein. Nayi migration file ko Supabase **SQL Editor** mein khol kar poora paste karein aur **Run** dabayein:
 
-```powershell
-npx.cmd supabase@2.20.12 link --project-ref aaoftuvsxnutsqalfuxe
-npx.cmd supabase@2.20.12 db push --linked
-```
-
-CLI database password maange to use terminal mein enter karein; password chat ya source files mein share na karein. Migration push karne se pehle files aur project ref check karein, phir prompt par `Y` dein. Is credit-limit migration mein existing shop records delete ya modify nahi hote.
+For example, the owner-only credit-sale editing update is in `supabase/migrations/20261207214000_edit_credit_sale.sql`. It changes one database function and does not add tables or delete existing shop records.
 
 ## Qadam 2: Apna Owner account banana
 1. Supabase mein **Authentication** → **Users** par jayein.
@@ -76,7 +71,7 @@ Yahi link laptop aur mobile dono par kholein.
 | **POS / Billing** | Item dhoondein (F2) ya Quick pick se chunein, quantity aur unit (kg/gram, feet/meter, cylinder), Cash ya Udhaar, phir Complete Sale (F4). Stock khud kam ho jata hai. |
 | **POS → customer chunein** | Customer ka pichla udhaar, 📄 Statement (WhatsApp par bhi), aur ↩ Return items (maal wapis, khata kam). |
 | **Sales History** | Din/hafta/mahina, cashier aur type se filter. Bill dobara print, Cancel, aur cash wala Return (sirf owner). Returns aur munafa bhi. |
-| **Customers & Khata** | Har customer ka udhaar, credit limit, Receive (wasooli), WhatsApp yaad-dihani, poora hisaab. |
+| **Customers & Khata** | Har customer ka udhaar, credit limit, Receive (wasooli), WhatsApp yaad-dihani, poora hisaab. Owner ledger mein har udhaar sale ka product, quantity aur amount edit kar sakta hai; stock transaction ke saath adjust hota hai. |
 | **Products** | Saare items, stock, rate, cost aur margin. Add / Edit, Export CSV. |
 | **Inventory** | Stock ki qeemat, kam stock, Adjust (toot phoot / ginti), stock movements, aur low stock list (picture ya text) WhatsApp par. |
 | **Purchase** | Naya maal aaye to entry, ya supplier ka bill **Excel se Import**. Stock aur khareed rate khud update. |

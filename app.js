@@ -1890,11 +1890,92 @@ function reminderMsg(c, balance, last) {
     C.SHOP_ADDRESS ? `📍 ${C.SHOP_ADDRESS}` : ''
   ].filter((x, i, a) => x !== '' || (a[i - 1] !== '' && a[i - 1] !== undefined)).join('\n');
 }
+async function editCreditSale(c, saleId) {
+  if (!isOwner()) return;
+  const { data, error } = await sb.from('sale_lines')
+    .select('id,item_id,item_name,qty,entered_qty,entered_unit,amount')
+    .eq('sale_id', saleId).order('id');
+  if (error) return toast('Could not load sale items: ' + errMsg(error), 'bad');
+  if (!data || !data.length) return toast('No sale items found to edit', 'bad');
+
+  const lines = data.map(l => ({ ...l, id: Number(l.id), item_id: Number(l.item_id), qty: Number(l.qty),
+    entered_qty: Number(l.entered_qty), amount: Number(l.amount) }));
+  const rows = lines.map((l, i) => {
+    const item = itemById(l.item_id);
+    const products = S.items.map(p => `<option value="${p.id}" ${p.id === l.item_id ? 'selected' : ''}>${esc(p.name)}</option>`);
+    if (!item) products.unshift(`<option value="${l.item_id}" selected>${esc(l.item_name)} (inactive)</option>`);
+    const unitList = item ? unitOptions(item) : [{ key: 'legacy', label: l.entered_unit || 'unit', factor: l.qty / (l.entered_qty || 1) }];
+    let unit = unitList.find(o => o.label === l.entered_unit) || unitList[0];
+    if (item && unit && unit.label !== l.entered_unit && l.entered_unit) {
+      unit = { key: 'legacy', label: l.entered_unit, factor: l.qty / (l.entered_qty || 1) };
+      unitList.push(unit);
+    }
+    return `<tr>
+      <td><select data-edit-product="${i}">${products.join('')}</select><small>${esc(l.item_name)}</small></td>
+      <td><input class="imp-num" type="number" min="0.001" step="any" data-edit-qty="${i}" value="${esc(l.entered_qty)}" ${item ? '' : 'readonly'}></td>
+      <td><select data-edit-unit="${i}" ${item ? '' : 'disabled'}>${unitList.map(o =>
+        `<option value="${esc(o.key)}" data-factor="${o.factor}" data-label="${esc(o.label)}" ${o === unit ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select></td>
+      <td><input class="imp-num" type="number" min="0" step="0.01" inputmode="decimal" data-edit-amount="${i}" value="${esc(l.amount)}"></td>
+    </tr>`;
+  });
+  const m = openModal(`
+    <h2>Edit Udhaar Sale #${saleId}</h2>
+    <p class="muted">Product, quantity aur amount badal sakte hain. Quantity/product change par stock automatically update hoga.</p>
+    <div class="tbl-wrap" style="max-height:50vh;overflow:auto"><table class="tbl imp">
+      <thead><tr><th>Product</th><th>Qty</th><th>Unit</th><th>Amount (Rs)</th></tr></thead>
+      <tbody>${rows.join('')}</tbody></table></div>
+    <div class="modal-actions"><button class="btn" data-close>Cancel</button><button class="btn primary" id="editCreditSave">Save changes</button></div>`);
+
+  m.querySelectorAll('[data-edit-product]').forEach(sel => sel.onchange = () => {
+    const i = Number(sel.dataset.editProduct), item = itemById(Number(sel.value));
+    const unitSelect = $(`[data-edit-unit="${i}"]`, m), qtyInput = $(`[data-edit-qty="${i}"]`, m);
+    sel.closest('td').querySelector('small').textContent = item.name;
+    const opts = unitOptions(item);
+    unitSelect.innerHTML = opts.map(o =>
+      `<option value="${esc(o.key)}" data-factor="${o.factor}" data-label="${esc(o.label)}">${esc(o.label)}</option>`).join('');
+    unitSelect.value = opts[0].key;
+    unitSelect.disabled = false;
+    qtyInput.readOnly = false;
+  });
+  $('#editCreditSave', m).onclick = async () => {
+    const changed = [];
+    for (let i = 0; i < lines.length; i++) {
+      const itemId = Number($(`[data-edit-product="${i}"]`, m).value), item = itemById(itemId);
+      const qtyEl = $(`[data-edit-qty="${i}"]`, m), unitEl = $(`[data-edit-unit="${i}"]`, m);
+      const amount = Number($(`[data-edit-amount="${i}"]`, m).value);
+      if (!isFinite(amount) || amount < 0) return toast('Enter a valid amount for every item', 'bad');
+      if (!item) {
+        const old = lines[i];
+        if (itemId !== old.item_id) return toast('Select an active product', 'bad');
+        changed.push({ line_id: old.id, item_id: old.item_id, qty: old.qty,
+          entered_qty: old.entered_qty, entered_unit: old.entered_unit, amount });
+        continue;
+      }
+      const qty = Number(qtyEl.value), selected = unitEl.selectedOptions[0];
+      const factor = Number(selected.dataset.factor), enteredUnit = selected.dataset.label;
+      if (!(qty > 0) || !(factor > 0) || !isFinite(amount) || amount < 0) {
+        return toast('Enter a valid quantity and amount for every item', 'bad');
+      }
+      changed.push({ line_id: lines[i].id, item_id: item.id,
+        qty: Math.round(qty * factor * 1000) / 1000, entered_qty: qty, entered_unit: enteredUnit, amount });
+    }
+    const btn = $('#editCreditSave', m); btn.disabled = true; btn.textContent = 'Saving...';
+    const { error: saveError } = await sb.rpc('edit_credit_sale', { p_sale: saleId, p_lines: changed });
+    if (saveError) {
+      btn.disabled = false; btn.textContent = 'Save changes';
+      return toast('Sale not changed: ' + errMsg(saveError), 'bad');
+    }
+    closeModal();
+    toast(`Udhaar sale #${saleId} updated; stock adjusted`);
+    await reloadKhata();
+    ledger(c);
+  };
+}
 function ledger(c) {
   if (!c) return;
   const b = balOf(c.id);
   const entries = [
-    ...b.sales.map(s => ({ at: s.created_at, text: `Sale #${s.id}`, sub: s.summary || '', amt: Number(s.total) })),
+    ...b.sales.map(s => ({ at: s.created_at, text: `Sale #${s.id}`, sub: s.summary || '', amt: Number(s.total), saleId: s.id })),
     ...(b.olds || []).map(o => ({ at: o.created_at, text: 'Old udhaar', sub: o.note || '', amt: Number(o.amount), oldId: o.id })),
     ...b.pays.map(p => ({ at: p.created_at, text: `Payment received${p.pay_method && p.pay_method !== 'cash' ? ' · ' + payName(p.pay_method) : ''}`, sub: p.note || '', amt: -Number(p.amount) })),
     ...(b.rets || []).map(r => ({ at: r.created_at, text: `Items returned${r.seller_name ? ' (by ' + r.seller_name + ')' : ''}`, sub: r.summary || '', amt: -Number(r.total) }))
@@ -1907,7 +1988,7 @@ function ledger(c) {
     <div class="scard b-purple" style="cursor:default;margin:10px 0"><small>Outstanding balance</small><b class="purple">${rs(b.balance)}</b>
       <em>${c.credit_limit > 0 ? 'Credit limit ' + rs(c.credit_limit) : 'No credit limit'}</em></div>
     ${entries.length ? `<div class="tbl-wrap" style="max-height:45vh;overflow:auto"><table class="tbl"><thead><tr><th>Date</th><th>Detail</th><th>Amount</th><th>Balance</th></tr></thead><tbody>
-      ${entries.slice().reverse().map(x => `<tr><td><small class="nowrap">${fmtDate(x.at)}</small></td><td><span class="led-t">${esc(x.text)}${x.oldId ? `<button class="led-del" data-delold="${x.oldId}" title="Delete this entry">✕</button>` : ''}</span>${x.oldId && x.sub ? `<small class="led-items">${x.sub.split(/, | · /).map(s => esc(s)).join('<br>')}</small>` : `<small>${esc(x.sub)}</small>`}</td>
+      ${entries.slice().reverse().map(x => `<tr><td><small class="nowrap">${fmtDate(x.at)}</small></td><td><span class="led-t">${esc(x.text)}${x.oldId ? `<button class="led-del" data-delold="${x.oldId}" title="Delete this entry">✕</button>` : ''}${isOwner() && x.saleId ? `<button class="btn small" data-editsale="${x.saleId}" title="Edit this credit sale">Edit</button>` : ''}</span>${x.oldId && x.sub ? `<small class="led-items">${x.sub.split(/, | · /).map(s => esc(s)).join('<br>')}</small>` : `<small>${esc(x.sub)}</small>`}</td>
         <td class="nowrap ${x.amt < 0 ? 'green' : ''}">${x.amt < 0 ? '− ' + rs(-x.amt) : '+ ' + rs(x.amt)}</td><td class="nowrap">${rs(x.bal)}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="empty">No udhaar history yet.</p>'}
     <div class="modal-actions">
@@ -1918,6 +1999,7 @@ function ledger(c) {
     </div>`);
   if ($('#ledEdit', m)) $('#ledEdit', m).onclick = () => customerForm(c, () => reloadKhata());
   $('#ledOld', m).onclick = () => oldUdhaarForm(c);
+  m.querySelectorAll('[data-editsale]').forEach(bt => bt.onclick = () => editCreditSale(c, Number(bt.dataset.editsale)));
   m.querySelectorAll('[data-delold]').forEach(bt => bt.onclick = async () => {
     if (!confirm('Delete this old udhaar entry?')) return;
     const { error } = await sb.from('khata_old').delete().eq('id', +bt.dataset.delold);
