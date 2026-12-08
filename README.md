@@ -24,6 +24,8 @@ Is repository ki purani migrations local folder mein poori nahi hain. Is liye ag
 
 For example, cashier credit-sale permission is in `supabase/migrations/20261207231500_cashier_credit_sale_permission.sql`. It adds one default-OFF setting to the existing owner profile and updates database functions; it does not add tables or delete existing shop records.
 
+To fix the ambiguous `id` error when opening a credit sale for editing, run `supabase/migrations/20261209001500_fix_ambiguous_credit_sale_id.sql` in the SQL Editor.
+
 ## Qadam 2: Apna Owner account banana
 1. Supabase mein **Authentication** → **Users** par jayein.
 2. **Add user** → **Create new user** dabayein.

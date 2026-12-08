@@ -373,7 +373,10 @@ returns table (id bigint, item_id bigint, item_name text, qty numeric, entered_q
 language plpgsql security definer set search_path = public as $$
 begin
   if not public.cashier_can_edit_credit_sales() then raise exception 'You are not allowed to edit credit sales'; end if;
-  if not exists (select 1 from public.sales where id = p_sale and not voided and payment = 'credit' and customer_id is not null) then
+  if not exists (
+    select 1 from public.sales s
+     where s.id = p_sale and not s.voided and s.payment = 'credit' and s.customer_id is not null
+  ) then
     raise exception 'Credit sale not found or cannot be edited';
   end if;
   return query
