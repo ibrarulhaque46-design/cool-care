@@ -1893,14 +1893,17 @@ function remind(c) {
 }
 function latestKhataPayment(b) {
   const activity = [
-    ...(b.sales || []).map(x => ({ type: 'sale', at: x.created_at })),
-    ...(b.olds || []).map(x => ({ type: 'old', at: x.created_at })),
-    ...(b.rets || []).map(x => ({ type: 'return', at: x.created_at })),
-    ...(b.pays || []).map(x => ({ ...x, type: 'payment' }))
+    ...(b.sales || []).map(x => ({ type: 'sale', created_at: x.created_at, change: Number(x.total) })),
+    ...(b.olds || []).map(x => ({ type: 'old', created_at: x.created_at, change: Number(x.amount) })),
+    ...(b.rets || []).map(x => ({ type: 'return', created_at: x.created_at, change: -Number(x.total) })),
+    ...(b.pays || []).map(x => ({ ...x, type: 'payment', change: -Number(x.amount) }))
   ].sort((a, z) => new Date(a.created_at) - new Date(z.created_at) ||
-    (a.type === 'payment' ? -1 : z.type === 'payment' ? 1 : 0));
-  const latest = activity[activity.length - 1];
-  return latest && latest.type === 'payment' ? latest : null;
+    ({ sale: 0, old: 1, return: 2, payment: 3 }[a.type] - { sale: 0, old: 1, return: 2, payment: 3 }[z.type]));
+  const paymentIndex = activity.map(x => x.type).lastIndexOf('payment');
+  if (paymentIndex < 0) return null;
+  const payment = activity[paymentIndex];
+  payment.balance_before = Math.round(activity.slice(0, paymentIndex).reduce((sum, x) => sum + x.change, 0) * 100) / 100;
+  return payment;
 }
 // WhatsApp udhaar message (owner aur cashier dono ka ek hi design)
 function reminderMsg(c, balance, last, payment = null) {
@@ -1916,7 +1919,7 @@ function reminderMsg(c, balance, last, payment = null) {
       : 'This is a friendly reminder of your pending balance:',
     '',
     ...(payment ? [
-      `📋 Total before payment: ${rs(balance + Number(payment.amount))}`,
+      `📋 Total before payment: ${rs(payment.balance_before)}`,
       `💵 Received in ${payName(payment.pay_method).toLowerCase()}: ${rs(payment.amount)}`,
       `🗓️ Payment date: ${fmtDate(payment.created_at)}`,
       `💰 *Pending payment: ${rs(balance)}*`
