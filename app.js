@@ -879,7 +879,8 @@ async function loadCustAcct(c) {
   } catch (e) { if (box) box.innerHTML = `<small class="red">${esc(errMsg(e))}</small>`; }
 }
 function statementText(c, st) {
-  return reminderMsg(c, st.balance, st.entries[0] && st.entries[0].at);
+  const b = balOf(c.id), payment = latestKhataPayment(b);
+  return reminderMsg(c, st.balance, payment ? payment.created_at : st.entries[0] && st.entries[0].at, payment);
 }
 function statementModal(c, st) {
   const label = { sale: 'Udhaar sale', old: 'Old udhaar', payment: 'Payment received', return: 'Items returned' };
@@ -1887,10 +1888,22 @@ function oldUdhaarForm(c) {
 function remind(c) {
   if (!c) return;
   const b = balOf(c.id);
-  window.open(waLink(c.phone, reminderMsg(c, b.balance, b.last)), '_blank');
+  const payment = latestKhataPayment(b);
+  window.open(waLink(c.phone, reminderMsg(c, b.balance, payment ? payment.created_at : b.last, payment)), '_blank');
+}
+function latestKhataPayment(b) {
+  const activity = [
+    ...(b.sales || []).map(x => ({ type: 'sale', at: x.created_at })),
+    ...(b.olds || []).map(x => ({ type: 'old', at: x.created_at })),
+    ...(b.rets || []).map(x => ({ type: 'return', at: x.created_at })),
+    ...(b.pays || []).map(x => ({ ...x, type: 'payment' }))
+  ].sort((a, z) => new Date(a.created_at) - new Date(z.created_at) ||
+    (a.type === 'payment' ? -1 : z.type === 'payment' ? 1 : 0));
+  const latest = activity[activity.length - 1];
+  return latest && latest.type === 'payment' ? latest : null;
 }
 // WhatsApp udhaar message (owner aur cashier dono ka ek hi design)
-function reminderMsg(c, balance, last) {
+function reminderMsg(c, balance, last, payment = null) {
   const line = '━━━━━━━━━━━━━━';
   return [
     `🧊 *${C.SHOP_NAME} - ${C.SHOP_SUB}*`,
@@ -1898,12 +1911,21 @@ function reminderMsg(c, balance, last) {
     line,
     `Assalam o Alaikum *${c.name}*,`,
     '',
-    'This is a friendly reminder of your pending balance:',
+    payment
+      ? 'Thank you for your payment. Here is your updated account:'
+      : 'This is a friendly reminder of your pending balance:',
     '',
-    `💰 *Outstanding: ${rs(balance)}*`,
-    last ? `🗓️ Last entry: ${fmtDate(last)}` : '',
+    ...(payment ? [
+      `📋 Total before payment: ${rs(balance + Number(payment.amount))}`,
+      `💵 Received in ${payName(payment.pay_method).toLowerCase()}: ${rs(payment.amount)}`,
+      `🗓️ Payment date: ${fmtDate(payment.created_at)}`,
+      `💰 *Pending payment: ${rs(balance)}*`
+    ] : [
+      `💰 *Outstanding: ${rs(balance)}*`,
+      last ? `🗓️ Last entry: ${fmtDate(last)}` : ''
+    ]),
     '',
-    'Kindly clear it at your earliest convenience.',
+    payment && balance <= 0 ? 'Your account is now fully paid. Thank you! 🙏' : 'Kindly clear the pending amount at your earliest convenience.',
     'Thank you for your business! 🙏',
     line,
     C.SHOP_PHONE ? `📞 ${C.SHOP_PHONE}` : '',
