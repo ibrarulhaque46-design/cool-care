@@ -500,7 +500,7 @@ async function loadHome() {
     $('#hReceivedM').textContent = byMethod.length ? byMethod.map(x => `${payName(x.k)} ${rs(x.amount)}`).join(' · ') : 'No payments today';
   }
 
-  const ok = data.filter(s => !s.voided);
+  const ok = data.filter(s => !s.voided && s.payment !== 'credit');
   const days = [];
   for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push({ key: dayStr(d), d, total: 0, bills: 0 }); }
   ok.forEach(s => { const day = days.find(x => x.key === dayStr(new Date(s.created_at))); if (day) { day.total += Number(s.total); day.bills++; } });
@@ -511,11 +511,10 @@ async function loadHome() {
     const p = Math.round((today.total - yest.total) / yest.total * 100);
     cmp = `${p >= 0 ? '↑' : '↓'} ${Math.abs(p)}% vs yesterday`;
   }
-  const credToday = ok.filter(s => s.payment === 'credit' && dayStr(new Date(s.created_at)) === today.key).reduce((t, s) => t + Number(s.total), 0);
   countUp($('#hToday'), rs(today.total));
   const byM = k => ok.filter(s => s.payment !== 'credit' && (s.pay_method || 'cash') === k && dayStr(new Date(s.created_at)) === today.key).reduce((t, s) => t + Number(s.total), 0);
   const digital = ['jazzcash', 'easypaisa', 'bank'].map(k => [k, byM(k)]).filter(x => x[1]).map(([k, v]) => `${payName(k)} ${rs(v)}`);
-  $('#hCmp').textContent = [`Cash ${rs(byM('cash'))}`, ...digital, `Udhaar ${rs(credToday)}`, cmp].join(' · ');
+  $('#hCmp').textContent = [`Cash ${rs(byM('cash'))}`, ...digital, cmp].join(' · ');
   if (isOwner()) udhaarBalances().then(map => {
     const due = Object.values(map).filter(m => m.balance > 0);
     if ($('#hUdhaar')) { countUp($('#hUdhaar'), rs(due.reduce((t, m) => t + m.balance, 0))); $('#hUdhaarN').textContent = `${due.length} customer${due.length === 1 ? '' : 's'}`; }
@@ -529,7 +528,7 @@ async function loadHome() {
       `<div class="bar ${i === 6 ? 'today' : ''}" style="height:${Math.max(x.total / max * 100, 2)}%" title="${x.d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}: ${rs(x.total)}"></div>`).join('')}</div>
     <div class="blabels">${days.map((x, i) => `<span>${i === 6 ? 'Today' : x.d.toLocaleDateString('en-US', { weekday: 'short' })}</span>`).join('')}</div>`;
 
-  const recent = data.slice(0, 5);
+  const recent = ok.slice(0, 5);
   $('#hRecent').innerHTML = recent.length ? recent.map(s => `<div class="row ${s.voided ? 'voided' : ''}">
       <div><b>${s.device === 'mobile' ? '📱' : '💻'} ${fmtTime(s.created_at)} · ${esc(s.seller_name || '')}</b><small>${esc(s.summary || '')}</small></div>
       <div class="right"><b class="amt">${rs(s.total)}</b></div></div>`).join('')
@@ -537,8 +536,8 @@ async function loadHome() {
 
   if (isOwner()) {
     const t0 = new Date(); t0.setHours(0, 0, 0, 0);
-    const r = await sb.from('sale_lines').select('cost, sales!inner(created_at, voided)')
-      .gte('sales.created_at', t0.toISOString()).eq('sales.voided', false).limit(5000);
+    const r = await sb.from('sale_lines').select('cost, sales!inner(created_at, voided, payment)')
+      .gte('sales.created_at', t0.toISOString()).eq('sales.voided', false).neq('sales.payment', 'credit').limit(5000);
     const el = $('#hProfit');
     if (el) countUp(el, r.error ? '—' : rs(today.total - (r.data || []).reduce((s, x) => s + Number(x.cost), 0)));
   }
@@ -1498,6 +1497,7 @@ function viewReport(v) {
     </table></div>
   </section>
   <div id="repReturns"></div>
+  <div id="repPayments"></div>
   <div id="repTop"></div>`;
   if (!S.customers) loadCustomers().then(() => drawReport());
   v.onclick = async e => {
@@ -1530,6 +1530,7 @@ async function loadReport() {
   const to = new Date(S.report.to + 'T00:00:00'); to.setDate(to.getDate() + 1);
   const { data: sales, error } = await fetchAll(() => sb.from('sales').select('*')
     .gte('created_at', from.toISOString()).lt('created_at', to.toISOString())
+    .neq('payment', 'credit')
     .order('created_at', { ascending: false }).order('id', { ascending: false }));
   if (!body || body !== $('#repRows')) return;
   if (error) { body.innerHTML = `<tr><td colspan="7" class="empty red">${esc(errMsg(error))}</td></tr>`; return; }
@@ -1545,8 +1546,14 @@ async function loadReport() {
       .gte('created_at', from.toISOString()).lt('created_at', to.toISOString()).order('created_at', { ascending: false }));
     returns = r.data || [];
   }
+  let payments = [];
+  if (isOwner()) {
+    const r = await fetchAll(() => sb.from('khata_payments').select('id, customer_id, amount, pay_method, note, created_at')
+      .gte('created_at', from.toISOString()).lt('created_at', to.toISOString()).order('created_at', { ascending: false }));
+    payments = r.data || [];
+  }
   if (body !== $('#repRows')) return;
-  S.repData = { sales, lines, returns };
+  S.repData = { sales, lines, returns, payments };
   const sellers = [...new Set(sales.map(s => s.seller_name).filter(Boolean))].sort();
   if (S.repF.cashier && !sellers.includes(S.repF.cashier)) S.repF.cashier = '';
   $('#rc').innerHTML = '<option value="">All</option>' + sellers.map(n => `<option ${n === S.repF.cashier ? 'selected' : ''}>${esc(n)}</option>`).join('');
@@ -1591,9 +1598,11 @@ function drawReport() {
   const rets = (S.repData.returns || []).filter(r => (!f.cashier || r.seller_name === f.cashier) && (!f.type || r.payment === f.type));
   const retTotal = rets.reduce((t, r) => t + Number(r.total), 0);
   const retCost = rets.reduce((t, r) => t + (r.return_lines || []).reduce((a, x) => a + Number(x.cost), 0), 0);
+  const payments = (S.repData.payments || []).filter(p => !w || ((custById(p.customer_id) || {}).name || '').toLowerCase().includes(w));
+  const paymentTotal = payments.reduce((t, p) => t + Number(p.amount), 0);
   $('#repChips').innerHTML = `<span class="schip">${ok.length} bill${ok.length === 1 ? '' : 's'}</span>
     <span class="schip green">Net total ${rs(total - retTotal)}</span>${Object.keys(PAY_M).map(k => { const v = sum(ok.filter(s => s.payment !== 'credit' && (s.pay_method || 'cash') === k)); return k === 'cash' || v ? `<span class="schip blue">${PAY_M[k][0]} ${PAY_M[k][1]} ${rs(v)}</span>` : ''; }).join('')}
-    <span class="schip amber">Udhaar ${rs(credit)}</span>${retTotal ? `<span class="schip">Returns −${rs(retTotal)}</span>` : ''}
+    ${paymentTotal ? `<span class="schip green">Payments received ${rs(paymentTotal)}</span>` : ''}${retTotal ? `<span class="schip">Returns −${rs(retTotal)}</span>` : ''}
     ${isOwner() ? `<span class="schip purple">Profit (est.) ${rs(total - cost - (retTotal - retCost))}</span>` : ''}`;
   const rb = $('#repReturns');
   if (rb) rb.innerHTML = rets.length ? `<section class="card"><h3>↩ Returns (${rets.length})</h3><div class="tbl-wrap"><table class="tbl">
@@ -1602,6 +1611,15 @@ function drawReport() {
       <td>${esc((custById(r.customer_id) || {}).name || 'Walk-in')}</td><td><small>${esc(r.summary || '')}</small>${r.note ? `<small>${esc(r.note)}</small>` : ''}</td>
       <td><span class="pill ${r.payment === 'credit' ? 'amber' : ''}">${r.payment === 'credit' ? 'Udhaar' : 'Cash'}</span></td>
       <td class="nowrap"><b>−${rs(r.total)}</b></td></tr>`).join('')}
+    </tbody></table></div></section>` : '';
+  const pb = $('#repPayments');
+  if (pb) pb.innerHTML = payments.length ? `<section class="card"><h3>💵 Payments received (${payments.length})</h3><div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th>Date</th><th>Customer</th><th>Method</th><th>Note</th><th>Amount</th></tr></thead><tbody>
+    ${payments.map(p => `<tr><td class="nowrap">${fmtDate(p.created_at)} ${fmtTime(p.created_at)}</td>
+      <td>${esc((custById(p.customer_id) || {}).name || 'Unknown customer')}</td>
+      <td><span class="pill blue">${esc(payName(p.pay_method))}</span></td>
+      <td><small>${esc(p.note || '')}</small></td>
+      <td class="nowrap"><b class="green">+${rs(p.amount)}</b></td></tr>`).join('')}
     </tbody></table></div></section>` : '';
   const multiDay = S.report.from !== S.report.to;
   $('#repRows').innerHTML = list.length ? list.map(s => `<tr class="${s.voided ? 'voided' : ''}">
