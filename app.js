@@ -2127,7 +2127,15 @@ async function ledger(c) {
   const entries = [
     ...b.sales.map(s => ({ at: s.created_at, text: `Sale #${s.id}`, sub: s.summary || '', amt: Number(s.total), saleId: s.id })),
     ...(b.olds || []).map(o => ({ at: o.created_at, text: 'Old udhaar', sub: o.note || '', amt: Number(o.amount), oldId: o.id })),
-    ...b.pays.map(p => ({ at: p.created_at, text: `Payment received${p.pay_method && p.pay_method !== 'cash' ? ' · ' + payName(p.pay_method) : ''}`, sub: p.note || '', amt: -Number(p.amount) })),
+    ...b.pays.map(p => ({
+      at: p.created_at,
+      text: `Payment received${p.pay_method && p.pay_method !== 'cash' ? ' · ' + payName(p.pay_method) : ''}`,
+      sub: p.note || '',
+      amt: -Number(p.amount),
+      paymentId: p.id,
+      payMethod: p.pay_method || 'cash',
+      paymentAmount: Number(p.amount)
+    })),
     ...(b.rets || []).map(r => ({ at: r.created_at, text: `Items returned${r.seller_name ? ' (by ' + r.seller_name + ')' : ''}`, sub: r.summary || '', amt: -Number(r.total) }))
   ].sort((x, y) => (x.at < y.at ? -1 : 1));
   let run = 0;
@@ -2138,7 +2146,7 @@ async function ledger(c) {
     <div class="scard b-purple" style="cursor:default;margin:10px 0"><small>Outstanding balance</small><b class="purple">${rs(b.balance)}</b>
       <em>${c.credit_limit > 0 ? 'Credit limit ' + rs(c.credit_limit) : 'No credit limit'}</em></div>
     ${entries.length ? `<div class="tbl-wrap" style="max-height:45vh;overflow:auto"><table class="tbl"><thead><tr><th>Date</th><th>Detail</th><th>Amount</th><th>Balance</th></tr></thead><tbody>
-      ${entries.slice().reverse().map(x => `<tr><td><small class="nowrap">${fmtDate(x.at)}</small></td><td><span class="led-t">${esc(x.text)}${x.oldId ? `<button class="led-del" data-delold="${x.oldId}" title="Delete this entry">✕</button>` : ''}${(isOwner() || S.cashierCanEditCredit) && x.saleId ? `<button class="btn small" data-editsale="${x.saleId}" title="Edit this credit sale">Edit</button>` : ''}</span>${x.oldId && x.sub ? `<small class="led-items">${x.sub.split(/, | · /).map(s => esc(s)).join('<br>')}</small>` : `<small>${esc(x.sub)}</small>`}</td>
+      ${entries.slice().reverse().map(x => `<tr><td><small class="nowrap">${fmtDate(x.at)}</small></td><td><span class="led-t">${esc(x.text)}${x.oldId ? `<button class="led-del" data-delold="${x.oldId}" title="Delete this entry">✕</button>` : ''}${x.paymentId && c.phone ? '<button class="btn small" data-sendpayment="' + x.paymentId + '" title="Send this payment receipt">WhatsApp</button>' : ''}${(isOwner() || S.cashierCanEditCredit) && x.saleId ? `<button class="btn small" data-editsale="${x.saleId}" title="Edit this credit sale">Edit</button>` : ''}</span>${x.oldId && x.sub ? `<small class="led-items">${x.sub.split(/, | · /).map(s => esc(s)).join('<br>')}</small>` : `<small>${esc(x.sub)}</small>`}</td>
         <td class="nowrap ${x.amt < 0 ? 'green' : ''}">${x.amt < 0 ? '− ' + rs(-x.amt) : '+ ' + rs(x.amt)}</td><td class="nowrap">${rs(x.bal)}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="empty">No udhaar history yet.</p>'}
     <div class="modal-actions">
@@ -2150,6 +2158,14 @@ async function ledger(c) {
   if ($('#ledEdit', m)) $('#ledEdit', m).onclick = () => customerForm(c, () => reloadKhata());
   $('#ledOld', m).onclick = () => oldUdhaarForm(c);
   m.querySelectorAll('[data-editsale]').forEach(bt => bt.onclick = () => editCreditSale(c, Number(bt.dataset.editsale)));
+  m.querySelectorAll('[data-sendpayment]').forEach(bt => bt.onclick = () => {
+    const paymentId = Number(bt.dataset.sendpayment);
+    const entry = entries.find(x => x.paymentId === paymentId);
+    if (!entry) return;
+    const before = entry.bal - entry.amt;
+    const text = paymentReceiptMsg(c, before, entry.paymentAmount, entry.payMethod, entry.at, entry.bal);
+    window.open(waLink(c.phone, text), '_blank');
+  });
   m.querySelectorAll('[data-delold]').forEach(bt => bt.onclick = async () => {
     if (!confirm('Delete this old udhaar entry?')) return;
     const { error } = await sb.from('khata_old').delete().eq('id', +bt.dataset.delold);
