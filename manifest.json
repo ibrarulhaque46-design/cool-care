@@ -1,7 +1,7 @@
 {
-  "name": "Ibrar & Brothers Cool Care",
-  "short_name": "Cool Care",
-  "description": "AC & Fridge Spare Parts - Stock aur Sale",
+  "name": "Ibrar & Brothers – Cool Care",
+  "short_name": "Ibrar & Brothers",
+  "description": "AC, Fridge & Electronics Parts - Stock aur Sale",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
