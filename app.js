@@ -451,6 +451,7 @@ function viewHome(v) {
     <button class="scard b-blue" data-go="report" id="hero"><small>Today's sale (<span id="hBills">…</span>)</small><b id="hToday">…</b><em id="hCmp"></em></button>
     <button class="scard b-green" data-go="report"><small>Gross profit (est.)</small><b id="hProfit">…</b></button>
     <button class="scard b-purple" data-go="udhaar"><small>Udhaar outstanding</small><b id="hUdhaar">…</b><em id="hUdhaarN"></em></button>
+    <button class="scard b-cyan" data-go="udhaar"><small>Today's received</small><b id="hReceived">…</b><em id="hReceivedM"></em></button>
     <button class="scard b-red" data-go="low"><small>Low stock items</small><b>${low}</b></button>
     <button class="scard b-cyan" data-go="report"><small>Yesterday's sale</small><b id="hYest">…</b></button>
     <button class="scard b-amber" data-go="report"><small>Last 7 days</small><b id="hWeek">…</b></button>
@@ -478,10 +479,26 @@ function viewHome(v) {
 async function loadHome() {
   const hero = $('#hero');
   const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - 6);
-  const { data, error } = await sb.from('sales').select('id, created_at, total, voided, seller_name, summary, device, payment, pay_method')
-    .gte('created_at', start.toISOString()).order('created_at', { ascending: false }).limit(3000);
+  const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+  const [salesResult, paymentResult] = await Promise.all([
+    sb.from('sales').select('id, created_at, total, voided, seller_name, summary, device, payment, pay_method')
+      .gte('created_at', start.toISOString()).order('created_at', { ascending: false }).limit(3000),
+    sb.from('khata_payments').select('id, amount, pay_method, created_at')
+      .gte('created_at', todayStart.toISOString()).limit(5000)
+  ]);
+  const { data, error } = salesResult;
   if (hero !== $('#hero')) return; // user doosri screen par chala gaya
   if (error) { $('#hToday').textContent = '—'; $('#hCmp').textContent = errMsg(error); return; }
+
+  const todayPayments = paymentResult.error ? [] : (paymentResult.data || []);
+  const received = todayPayments.reduce((sum, p) => sum + Number(p.amount), 0);
+  if ($('#hReceived')) countUp($('#hReceived'), rs(received));
+  if ($('#hReceivedM')) {
+    const byMethod = Object.keys(PAY_M).map(k => ({
+      k, amount: todayPayments.filter(p => (p.pay_method || 'cash') === k).reduce((sum, p) => sum + Number(p.amount), 0)
+    })).filter(x => x.amount > 0);
+    $('#hReceivedM').textContent = byMethod.length ? byMethod.map(x => `${payName(x.k)} ${rs(x.amount)}`).join(' · ') : 'No payments today';
+  }
 
   const ok = data.filter(s => !s.voided);
   const days = [];
@@ -1755,7 +1772,7 @@ function receiveForm(c) {
     <h2>Receive payment</h2>
     <p class="muted" style="margin-top:0">${esc(c.name)} · outstanding <b class="purple">${rs(bal)}</b></p>
     <form id="recvForm">
-      <label>Amount received (Rs)<input name="amount" type="number" min="1" step="any" required inputmode="numeric" value="${bal > 0 ? bal : ''}"></label>
+      <label>Amount received (Rs)<input name="amount" type="number" min="1" max="${bal}" step="any" required inputmode="numeric" value="${bal > 0 ? bal : ''}"></label>
       <small class="lbl">Received by</small>${methodSeg('rcPm', 'cash')}
       <label>Note<input name="note" placeholder="optional"></label>
       <div class="modal-actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">✔ Save payment</button></div>
@@ -1767,12 +1784,40 @@ function receiveForm(c) {
     e.preventDefault();
     const amount = Number(f.amount.value);
     if (!(amount > 0)) return toast('Enter an amount', 'bad');
+    if (amount > bal) return toast(`Cannot receive more than outstanding balance ${rs(bal)}`, 'bad');
     const btn = f.querySelector('.btn.primary'); btn.disabled = true;
-    const { error } = await sb.from('khata_payments').insert({ customer_id: c.id, amount, pay_method: rcM, note: f.note.value.trim() || null });
+    const before = bal;
+    const { data: payment, error } = await sb.from('khata_payments')
+      .insert({ customer_id: c.id, amount, pay_method: rcM, note: f.note.value.trim() || null })
+      .select('id, amount, pay_method, created_at, note')
+      .single();
     btn.disabled = false;
     if (error) return toast('Not saved: ' + errMsg(error), 'bad');
-    closeModal(); toast(`${rs(amount)} received from ${c.name}`);
     await reloadKhata();
+    const pending = Math.max(0, before - amount);
+    closeModal();
+    toast(`${rs(amount)} received from ${c.name}`);
+
+    const text = paymentReceiptMsg(c, before, amount, rcM, payment.created_at, pending);
+    openModal(`
+      <h2>${pending <= 0 ? 'Payment complete' : 'Payment received'}</h2>
+      <div class="scard ${pending <= 0 ? 'b-green' : 'b-purple'}" style="cursor:default;margin:10px 0">
+        <small>${esc(c.name)}</small>
+        <b>${rs(amount)} received</b>
+        <em>Pending balance ${rs(pending)}</em>
+      </div>
+      <p class="muted" style="margin:8px 0">${pending <= 0
+        ? 'Your account is now fully settled.'
+        : `Payment saved on ${fmtDate(payment.created_at)}. The customer can be notified now.`}</p>
+      <div class="modal-actions">
+        ${c.phone ? '<button class="btn" id="paymentWa">💬 Send WhatsApp</button>' : '<button class="btn" id="paymentShare">📤 Share</button>'}
+        <button class="btn primary" data-close>Done</button>
+      </div>`);
+    if ($('#paymentWa')) $('#paymentWa').onclick = () => c.phone
+      ? window.open(waLink(c.phone, text), '_blank')
+      : shareText(text);
+    if ($('#paymentShare')) $('#paymentShare').onclick = () => shareText(text);
+    if (S.view === 'home') await loadHome();
   };
   f.amount.select();
 }
@@ -1884,6 +1929,45 @@ function oldUdhaarForm(c) {
     closeModal(); toast(`${rs(amount)} old udhaar added for ${c.name}`);
     await reloadKhata(); ledger(c);
   };
+}
+function paymentReceiptMsg(c, before, amount, method, date, pending) {
+  const line = '━━━━━━━━━━━━━━';
+  if (pending <= 0) {
+    return [
+      `🧊 *${C.SHOP_NAME} – ${C.SHOP_SUB}*`,
+      C.SHOP_TAG ? `_${C.SHOP_TAG}_` : '',
+      line,
+      `Assalam o Alaikum *${c.name}*,`,
+      '',
+      '✅ Aapka tamam baqaya ada ho chuka hai aur khata mukammal clear hai.',
+      '',
+      'Aapne hamesha hum par jo bharosa kiya, us ke liye dil se shukriya. Umeed hai hamara karobaar isi tarah khushgawar chalta rahe. 🙏',
+      '',
+      '📒 *Ab koi payment baqi nahi*',
+      line,
+      C.SHOP_PHONE ? `📞 ${C.SHOP_PHONE}` : '',
+      C.SHOP_ADDRESS ? `📍 ${C.SHOP_ADDRESS}` : ''
+    ].filter((x, i, a) => x !== '' || (a[i - 1] !== '' && a[i - 1] !== undefined)).join('\n');
+  }
+  return [
+    `🧊 *${C.SHOP_NAME} – ${C.SHOP_SUB}*`,
+    C.SHOP_TAG ? `_${C.SHOP_TAG}_` : '',
+    line,
+    `Assalam o Alaikum *${c.name}*,`,
+    '',
+    'Thank you for your payment. Here is your updated account:',
+    '',
+    `📋 Total before payment: ${rs(before)}`,
+    `💵 Received in ${payName(method).toLowerCase()}: ${rs(amount)}`,
+    `🗓️ Payment date: ${fmtDate(date)}`,
+    `💰 *Pending payment: ${rs(pending)}*`,
+    '',
+    'Kindly clear the pending amount at your earliest convenience.',
+    'Thank you for your business! 🙏',
+    line,
+    C.SHOP_PHONE ? `📞 ${C.SHOP_PHONE}` : '',
+    C.SHOP_ADDRESS ? `📍 ${C.SHOP_ADDRESS}` : ''
+  ].filter((x, i, a) => x !== '' || (a[i - 1] !== '' && a[i - 1] !== undefined)).join('\n');
 }
 function remind(c) {
   if (!c) return;
