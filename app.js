@@ -1964,7 +1964,7 @@ function paymentReceiptMsg(c, before, amount, method, date, pending) {
       `🗓️ Final payment date: ${fmtDate(date)}`,
       '💰 *Pending payment: Rs 0*',
       '',
-      'Aapne hamesha hum par jo bharosa kiya, us ke liye dil se shukriya. Umeed hai hamara karobaar isi tarah khushgawar chalta rahe. 🙏',
+      'Aapke bharose aur hamare saath karobaar ke liye dil se shukriya. 🙏',
       '',
       '📒 *Ab koi payment baqi nahi*',
       line,
